@@ -1,0 +1,46 @@
+# Environment & secrets (NEVER commit .env)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+*.egg-info/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Data dumps (commit only small samples + generator/fetcher scripts)
+pipelines/data/
+pipelines/data_bronze/
+pipelines/data_silver/
+pipelines/data_gold/
+*.parquet
+*.db
+*.sqlite3
+
+# Local caches & models
+.cache/
+huggingface_cache/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs & temp
+*.log
+tmp/

@@ -1,0 +1,79 @@
+services:
+  # 1) PostgreSQL 16 with pgvector extension (relational data + vector embeddings)
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: trialmatch-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-trialmatch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+      POSTGRES_DB: ${POSTGRES_DB:-trialmatch}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-trialmatch} -d ${POSTGRES_DB:-trialmatch}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # 2) FastAPI Backend (REST API, JWT/RBAC, RAG, Pre-Screening Agent)
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: trialmatch-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-trialmatch}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/${POSTGRES_DB:-trialmatch}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - pipeline_data:/data/trialmatch
+
+  # 3) React (Vite) Frontend served by Nginx
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+    container_name: trialmatch-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+  # 4) Data Engineering Pipeline Runner (run on demand via `docker compose run --rm pipeline ...`)
+  pipeline:
+    build:
+      context: .
+      dockerfile: pipelines/Dockerfile
+    container_name: trialmatch-pipeline
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-trialmatch}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/${POSTGRES_DB:-trialmatch}
+      PIPELINE_DATA_DIR: /data/trialmatch
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - pipeline_data:/data/trialmatch
+    profiles:
+      - tools
+
+volumes:
+  pgdata:
+  pipeline_data:
