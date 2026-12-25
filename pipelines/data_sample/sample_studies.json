@@ -1,0 +1,234 @@
+{
+  "source_url": "https://clinicaltrials.gov/api/v2/studies (synthetic offline sample mirroring exact API v2 schema)",
+  "condition_query": "",
+  "ingestion_date": "2026-12-20",
+  "raw_response": {
+    "studies": [
+      {
+        "protocolSection": {
+          "identificationModule": {
+            "nctId": "NCT90000001",
+            "briefTitle": "Phase 3 Biologic Therapy in Adults With Uncontrolled Severe Asthma",
+            "officialTitle": "A Randomized Phase 3 Study of Sample-Mab in Adults With Uncontrolled Asthma"
+          },
+          "statusModule": {
+            "overallStatus": "RECRUITING",
+            "lastUpdatePostDateStruct": { "date": "2026-11-15" }
+          },
+          "descriptionModule": {
+            "briefSummary": "Evaluates the efficacy of an investigational biologic in adults with moderate-to-severe eosinophilic asthma over 52 weeks."
+          },
+          "conditionsModule": { "conditions": ["Asthma"] },
+          "designModule": {
+            "phases": ["PHASE3"],
+            "enrollmentInfo": { "count": 420 }
+          },
+          "armsInterventionsModule": {
+            "armGroups": [
+              { "label": "Active Arm", "type": "EXPERIMENTAL", "description": "Subcutaneous biologic every 4 weeks." },
+              { "label": "Placebo Arm", "type": "PLACEBO_COMPARATOR", "description": "Matching placebo every 4 weeks." }
+            ],
+            "interventions": [
+              { "name": "Investigational Biologic (Sample-Mab)", "type": "BIOLOGICAL", "description": "Anti-IL-5 monoclonal antibody." }
+            ]
+          },
+          "eligibilityModule": {
+            "eligibilityCriteria": "Inclusion Criteria:\n* Age 18 to 75 years at screening.\n* Documented diagnosis of Asthma for at least 12 months.\n* Blood eosinophils >= 300 cells/uL.\n* FEV1 percent predicted between 40% and 80%.\n\nExclusion Criteria:\n* Prior biologic therapy within a 16-week washout period.\n* Current tobacco smoker.\n* Pregnant or breastfeeding patients.",
+            "healthyVolunteers": false,
+            "sex": "ALL",
+            "minimumAge": "18 Years",
+            "maximumAge": "75 Years"
+          },
+          "contactsLocationsModule": {
+            "locations": [
+              {
+                "facility": "Boston Respiratory Research Center",
+                "city": "Boston",
+                "state": "Massachusetts",
+                "country": "United States",
+                "status": "RECRUITING",
+                "geoPoint": { "lat": 42.3601, "lon": -71.0589 }
+              },
+              {
+                "facility": "Lucknow Chest Institute",
+                "city": "Lucknow",
+                "state": "Uttar Pradesh",
+                "country": "India",
+                "status": "RECRUITING",
+                "geoPoint": { "lat": 26.8467, "lon": 80.9462 }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "protocolSection": {
+          "identificationModule": {
+            "nctId": "NCT90000002",
+            "briefTitle": "Oral GLP-1 Analogue in Older Adults With Type 2 Diabetes",
+            "officialTitle": "Phase 2/3 Trial of Oral Incretin Therapy in Type 2 Diabetes Mellitus"
+          },
+          "statusModule": {
+            "overallStatus": "RECRUITING",
+            "lastUpdatePostDateStruct": { "date": "2026-11-28" }
+          },
+          "descriptionModule": {
+            "briefSummary": "Assesses glycemic control (HbA1c reduction) in adults with Type 2 Diabetes on stable metformin background therapy."
+          },
+          "conditionsModule": { "conditions": ["Type 2 Diabetes"] },
+          "designModule": {
+            "phases": ["PHASE2", "PHASE3"],
+            "enrollmentInfo": { "count": 600 }
+          },
+          "armsInterventionsModule": {
+            "armGroups": [
+              { "label": "Oral GLP-1", "type": "EXPERIMENTAL", "description": "Once-daily oral capsule." }
+            ],
+            "interventions": [
+              { "name": "Oral GLP-1 Analogue", "type": "DRUG", "description": "Incretin receptor agonist." }
+            ]
+          },
+          "eligibilityModule": {
+            "eligibilityCriteria": "Inclusion Criteria:\n* Diagnosis of Type 2 Diabetes.\n* HbA1c between 7.0% and 10.5%.\n* eGFR >= 45 mL/min.\n* Stable dose of Metformin for at least 3 months.\n\nExclusion Criteria:\n* History of pancreatitis.\n* Active malignancy within the past 5 years.",
+            "healthyVolunteers": false,
+            "sex": "ALL",
+            "minimumAge": "40 Years",
+            "maximumAge": "80 Years"
+          },
+          "contactsLocationsModule": {
+            "locations": [
+              {
+                "facility": "Mumbai Endocrine Clinic",
+                "city": "Mumbai",
+                "state": "Maharashtra",
+                "country": "India",
+                "status": "RECRUITING",
+                "geoPoint": { "lat": 19.076, "lon": 72.8777 }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "protocolSection": {
+          "identificationModule": {
+            "nctId": "NCT90000003",
+            "briefTitle": "Targeted CDK4/6 Combination in HER2-Negative Breast Cancer",
+            "officialTitle": "Phase 3 Study of Targeted Therapy in Female Patients With Breast Cancer"
+          },
+          "statusModule": {
+            "overallStatus": "RECRUITING",
+            "lastUpdatePostDateStruct": { "date": "2026-10-19" }
+          },
+          "descriptionModule": {
+            "briefSummary": "Compares progression-free survival of combination endocrine therapy in HER2-negative, ER-positive breast cancer."
+          },
+          "conditionsModule": { "conditions": ["Breast Cancer"] },
+          "designModule": {
+            "phases": ["PHASE3"],
+            "enrollmentInfo": { "count": 310 }
+          },
+          "armsInterventionsModule": {
+            "armGroups": [
+              { "label": "Combination Therapy", "type": "EXPERIMENTAL", "description": "CDK4/6 inhibitor plus letrozole." }
+            ],
+            "interventions": [
+              { "name": "Palbociclib + Letrozole", "type": "DRUG", "description": "Oral targeted combination." }
+            ]
+          },
+          "eligibilityModule": {
+            "eligibilityCriteria": "Inclusion Criteria:\n* Female patients aged 18 years or older.\n* Histologically confirmed HER2-negative Breast Cancer.\n* ECOG performance status 0 or 1.\n* Absolute neutrophil count (ANC) >= 1500 cells/uL.\n\nExclusion Criteria:\n* Prior chemotherapy for metastatic disease.\n* Known hypersensitivity to letrozole.",
+            "healthyVolunteers": false,
+            "sex": "FEMALE",
+            "minimumAge": "18 Years"
+          },
+          "contactsLocationsModule": {
+            "locations": [
+              {
+                "facility": "London Oncology Trial Unit",
+                "city": "London",
+                "country": "United Kingdom",
+                "status": "RECRUITING",
+                "geoPoint": { "lat": 51.5072, "lon": -0.1276 }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "protocolSection": {
+          "identificationModule": {
+            "nctId": "NCT90000004",
+            "briefTitle": "Renal Denervation vs Triple Therapy for Resistant Hypertension",
+            "officialTitle": "Phase 4 Evaluation of Blood Pressure Control in Resistant Hypertension"
+          },
+          "statusModule": {
+            "overallStatus": "RECRUITING",
+            "lastUpdatePostDateStruct": { "date": "2026-12-01" }
+          },
+          "descriptionModule": {
+            "briefSummary": "Assesses 24-hour systolic blood pressure change in adults with uncontrolled hypertension."
+          },
+          "conditionsModule": { "conditions": ["Hypertension"] },
+          "designModule": {
+            "phases": ["PHASE4"],
+            "enrollmentInfo": { "count": 200 }
+          },
+          "armsInterventionsModule": {
+            "armGroups": [
+              { "label": "Standard Triple Therapy", "type": "ACTIVE_COMPARATOR", "description": "Amlodipine + Losartan + HCTZ." }
+            ],
+            "interventions": [
+              { "name": "Fixed-dose triple antihypertensive", "type": "DRUG", "description": "Once-daily oral tablet." }
+            ]
+          },
+          "eligibilityModule": {
+            "eligibilityCriteria": "Inclusion Criteria:\n* Adults aged 21 to 75 years.\n* Seated systolic blood pressure >= 145 mmHg.\n* Serum potassium between 3.5 and 5.2 mEq/L.\n\nExclusion Criteria:\n* eGFR < 40 mL/min.\n* Secondary hypertension due to renal artery stenosis.",
+            "healthyVolunteers": false,
+            "sex": "ALL",
+            "minimumAge": "21 Years",
+            "maximumAge": "75 Years"
+          },
+          "contactsLocationsModule": {
+            "locations": [
+              {
+                "facility": "Toronto Heart Research Site",
+                "city": "Toronto",
+                "state": "Ontario",
+                "country": "Canada",
+                "status": "RECRUITING",
+                "geoPoint": { "lat": 43.6532, "lon": -79.3832 }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "protocolSection": {
+          "identificationModule": {
+            "nctId": "NCT90000001",
+            "briefTitle": "Older Duplicate Record That Should Be Deduplicated",
+            "officialTitle": "Duplicate Test"
+          },
+          "statusModule": {
+            "overallStatus": "RECRUITING",
+            "lastUpdatePostDateStruct": { "date": "2026-01-01" }
+          },
+          "descriptionModule": { "briefSummary": "Older snapshot for dedup test." },
+          "conditionsModule": { "conditions": ["Asthma"] },
+          "designModule": { "phases": ["PHASE3"] },
+          "eligibilityModule": {
+            "eligibilityCriteria": "Inclusion Criteria:\n* Age 18 or older.",
+            "sex": "ALL",
+            "minimumAge": "18 Years"
+          },
+          "contactsLocationsModule": {
+            "locations": [
+              { "facility": "Old Site", "city": "Boston", "country": "United States" }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}
