@@ -149,7 +149,9 @@ def run_quality_checks(silver: dict[str, pd.DataFrame]) -> list[dict[str, Any]]:
     )
 
     # 7) Eligibility criteria text present
-    empty_elig_count = int((studies["eligibility_criteria"].fillna("").astype(str).str.strip() == "").sum())
+    empty_elig_count = int(
+        (studies["eligibility_criteria"].fillna("").astype(str).str.strip() == "").sum()
+    )
     # Pass if >= 95% of studies have eligibility criteria text
     pass_elig = (empty_elig_count / total) <= 0.05
     results.append(

@@ -23,7 +23,11 @@ def login(
     """Authenticate with email (`username` field) + password and return a Bearer JWT."""
     email = form_data.username.strip().lower()
     user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
-    if user is None or not user.is_active or not verify_password(form_data.password, user.hashed_password):
+    if (
+        user is None
+        or not user.is_active
+        or not verify_password(form_data.password, user.hashed_password)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password.",

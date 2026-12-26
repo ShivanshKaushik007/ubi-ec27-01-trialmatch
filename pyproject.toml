@@ -5,7 +5,7 @@ exclude = [".venv", "venv", "frontend/node_modules", "pipelines/databricks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "B"]
-ignore = ["B008"]
+ignore = ["B008", "E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

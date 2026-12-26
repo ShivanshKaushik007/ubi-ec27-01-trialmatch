@@ -106,7 +106,10 @@ def _parse_numeric_bound(text: str, lab_regex: str) -> tuple[float | None, float
     """Extract simple numeric range/threshold bounds from a criterion bullet."""
     low = text.lower()
     # Pattern: "between X and Y"
-    between = re.search(rf"{lab_regex}[^.\n]{{0,35}}?between\s+(\d+(?:\.\d+)?)\s*%?\s*(?:and|to|-)\s*(\d+(?:\.\d+)?)", low)
+    between = re.search(
+        rf"{lab_regex}[^.\n]{{0,35}}?between\s+(\d+(?:\.\d+)?)\s*%?\s*(?:and|to|-)\s*(\d+(?:\.\d+)?)",
+        low,
+    )
     if between:
         return float(between.group(1)), float(between.group(2))
 
@@ -139,7 +142,9 @@ def compare_profile_to_criterion(
     diagnoses_low = [str(d).lower() for d in (patient.diagnoses or [])]
     meds_low = [str(m).lower() for m in (patient.current_medications or [])]
 
-    def build(status: str, method: str, rationale: str, missing_lab: str | None = None) -> dict[str, Any]:
+    def build(
+        status: str, method: str, rationale: str, missing_lab: str | None = None
+    ) -> dict[str, Any]:
         return {
             "criterion_index": c_idx,
             "criterion_type": c_type,
@@ -168,21 +173,40 @@ def compare_profile_to_criterion(
     if age_min:
         lo = int(age_min.group(1))
         ok = patient.age >= lo
-        return build("met" if ok else "not_met", "rule", f"Patient age is {patient.age} yrs (minimum {lo}).")
+        return build(
+            "met" if ok else "not_met", "rule", f"Patient age is {patient.age} yrs (minimum {lo})."
+        )
 
     # Rule B: Sex restriction
     if re.search(r"\bfemale\s+patients?\b|\bwomen\b", low) and c_type == "inclusion":
         ok = patient.sex == "FEMALE"
-        return build("met" if ok else "not_met", "rule", f"Patient sex is {patient.sex}; criterion requires FEMALE.")
-    if re.search(r"\bmale\s+patients?\b|\bmen\b", low) and c_type == "inclusion" and "women" not in low:
+        return build(
+            "met" if ok else "not_met",
+            "rule",
+            f"Patient sex is {patient.sex}; criterion requires FEMALE.",
+        )
+    if (
+        re.search(r"\bmale\s+patients?\b|\bmen\b", low)
+        and c_type == "inclusion"
+        and "women" not in low
+    ):
         ok = patient.sex == "MALE"
-        return build("met" if ok else "not_met", "rule", f"Patient sex is {patient.sex}; criterion requires MALE.")
+        return build(
+            "met" if ok else "not_met",
+            "rule",
+            f"Patient sex is {patient.sex}; criterion requires MALE.",
+        )
 
     # Rule C: Smoking exclusion
     if "smoker" in low or "tobacco" in low:
         smoker = labs.get("smoker_status")
         if smoker is None:
-            return build("unknown", "rule", "Patient profile is missing smoker_status flag.", missing_lab="smoker_status")
+            return build(
+                "unknown",
+                "rule",
+                "Patient profile is missing smoker_status flag.",
+                missing_lab="smoker_status",
+            )
         is_current = str(smoker).lower() == "current"
         if c_type == "exclusion":
             return build(
@@ -195,23 +219,49 @@ def compare_profile_to_criterion(
     if "prior biologic" in low:
         val = labs.get("prior_biologic")
         if val is None:
-            return build("unknown", "rule", "Patient profile is missing prior_biologic history.", missing_lab="prior_biologic")
+            return build(
+                "unknown",
+                "rule",
+                "Patient profile is missing prior_biologic history.",
+                missing_lab="prior_biologic",
+            )
         if c_type == "exclusion":
-            return build("not_met" if val else "met", "rule", f"prior_biologic={val} against biologic exclusion.")
+            return build(
+                "not_met" if val else "met",
+                "rule",
+                f"prior_biologic={val} against biologic exclusion.",
+            )
     if "prior chemotherapy" in low:
         val = labs.get("prior_chemotherapy")
         if val is None:
-            return build("unknown", "rule", "Patient profile is missing prior_chemotherapy history.", missing_lab="prior_chemotherapy")
+            return build(
+                "unknown",
+                "rule",
+                "Patient profile is missing prior_chemotherapy history.",
+                missing_lab="prior_chemotherapy",
+            )
         if c_type == "exclusion":
-            return build("not_met" if val else "met", "rule", f"prior_chemotherapy={val} against chemotherapy exclusion.")
+            return build(
+                "not_met" if val else "met",
+                "rule",
+                f"prior_chemotherapy={val} against chemotherapy exclusion.",
+            )
 
     # Rule E: Diagnosis match
     if "diagnosis of" in low or ("confirmed" in low and trial.primary_condition.lower() in low):
         target = trial.primary_condition.lower()
         has_dx = any(target in d or d in target for d in diagnoses_low)
         if has_dx:
-            return build("met", "rule", f"Patient diagnoses {patient.diagnoses} match '{trial.primary_condition}'.")
-        return build("unknown", "rule", f"Verify documented '{trial.primary_condition}' diagnosis (profile has {patient.diagnoses}).")
+            return build(
+                "met",
+                "rule",
+                f"Patient diagnoses {patient.diagnoses} match '{trial.primary_condition}'.",
+            )
+        return build(
+            "unknown",
+            "rule",
+            f"Verify documented '{trial.primary_condition}' diagnosis (profile has {patient.diagnoses}).",
+        )
 
     # Rule F: Medication check (e.g., Metformin)
     if "metformin" in low and c_type == "inclusion":
@@ -239,15 +289,27 @@ def compare_profile_to_criterion(
                 wants_pos = "positive" in low
                 v_low = str(val).lower()
                 if wants_neg:
-                    return build("met" if v_low == "negative" else "not_met", "rule", f"HER2 status is '{val}' (criterion asks HER2-negative).")
+                    return build(
+                        "met" if v_low == "negative" else "not_met",
+                        "rule",
+                        f"HER2 status is '{val}' (criterion asks HER2-negative).",
+                    )
                 if wants_pos:
-                    return build("met" if v_low == "positive" else "not_met", "rule", f"HER2 status is '{val}' (criterion asks HER2-positive).")
+                    return build(
+                        "met" if v_low == "positive" else "not_met",
+                        "rule",
+                        f"HER2 status is '{val}' (criterion asks HER2-positive).",
+                    )
             # ECOG check (e.g. "0 or 1")
             if key == "ecog_score":
                 allowed = [int(d) for d in re.findall(r"\b([0-4])\b", low)]
                 if allowed:
                     ok = int(val) in allowed
-                    return build("met" if ok else "not_met", "rule", f"Patient ECOG is {val}; allowed={allowed}.")
+                    return build(
+                        "met" if ok else "not_met",
+                        "rule",
+                        f"Patient ECOG is {val}; allowed={allowed}.",
+                    )
 
             # Numeric lab bounds
             lo, hi = _parse_numeric_bound(c_text, regex)
@@ -263,7 +325,11 @@ def compare_profile_to_criterion(
                     "rule",
                     f"Patient {label}={val} evaluated against criterion bounds (min={lo}, max={hi}).",
                 )
-            return build("unknown", "rule", f"Lab {label}={val} present; manual clinician verification recommended.")
+            return build(
+                "unknown",
+                "rule",
+                f"Lab {label}={val} present; manual clinician verification recommended.",
+            )
 
     # Free-text criterion -> ask configured LLM strictly grounded in criterion + patient profile
     patient_summary = {
@@ -275,12 +341,11 @@ def compare_profile_to_criterion(
     }
     sys_prompt = (
         "You evaluate ONE clinical trial eligibility criterion against a synthetic patient profile. "
-        "Return ONLY valid JSON: {\"status\": \"met\"|\"not_met\"|\"unknown\", \"rationale\": \"short sentence\"}. "
-        "If information is missing from the patient profile, ALWAYS choose \"unknown\"."
+        'Return ONLY valid JSON: {"status": "met"|"not_met"|"unknown", "rationale": "short sentence"}. '
+        'If information is missing from the patient profile, ALWAYS choose "unknown".'
     )
     usr_prompt = (
-        f"Criterion ({c_type}): {c_text}\n"
-        f"Synthetic Patient Profile: {json.dumps(patient_summary)}"
+        f"Criterion ({c_type}): {c_text}\nSynthetic Patient Profile: {json.dumps(patient_summary)}"
     )
     try:
         raw, _ = llm_fn(system_prompt=sys_prompt, user_prompt=usr_prompt)
@@ -306,7 +371,11 @@ def _node_search_trials(state: AgentState, db: Session) -> AgentState:
     t0 = time.perf_counter()
     patient = state["patient"]
     trial = state["trial"]
-    inputs = {"condition": trial.primary_condition, "phase": trial.primary_phase, "patient_id": patient.id}
+    inputs = {
+        "condition": trial.primary_condition,
+        "phase": trial.primary_phase,
+        "patient_id": patient.id,
+    }
     hits, total = sql_search_trials(
         db,
         condition=trial.primary_condition,
@@ -336,14 +405,18 @@ def _node_retrieve_criteria(state: AgentState, db: Session) -> AgentState:
     inputs = {"nct_id": trial.nct_id}
 
     # Prefer indexed RAG chunks (pgvector table); fall back to Silver eligibility_criteria rows
-    chunks = db.execute(
-        select(CriteriaChunk)
-        .where(
-            CriteriaChunk.nct_id == trial.nct_id,
-            CriteriaChunk.section.in_(["inclusion", "exclusion", "eligibility"]),
+    chunks = (
+        db.execute(
+            select(CriteriaChunk)
+            .where(
+                CriteriaChunk.nct_id == trial.nct_id,
+                CriteriaChunk.section.in_(["inclusion", "exclusion", "eligibility"]),
+            )
+            .order_by(CriteriaChunk.chunk_index.asc())
         )
-        .order_by(CriteriaChunk.chunk_index.asc())
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     if chunks:
         items = [
@@ -356,11 +429,15 @@ def _node_retrieve_criteria(state: AgentState, db: Session) -> AgentState:
         ]
         source = "criteria_chunks (vector store)"
     else:
-        rows = db.execute(
-            select(EligibilityCriterion)
-            .where(EligibilityCriterion.nct_id == trial.nct_id)
-            .order_by(EligibilityCriterion.criterion_index.asc())
-        ).scalars().all()
+        rows = (
+            db.execute(
+                select(EligibilityCriterion)
+                .where(EligibilityCriterion.nct_id == trial.nct_id)
+                .order_by(EligibilityCriterion.criterion_index.asc())
+            )
+            .scalars()
+            .all()
+        )
         items = [
             {
                 "criterion_index": r.criterion_index,
@@ -394,7 +471,13 @@ def _node_compare_profile(state: AgentState, llm_fn=generate_text) -> AgentState
     for crit in state.get("criteria_chunks", []):
         res = compare_profile_to_criterion(patient, crit, trial, llm_fn=llm_fn)
         evaluations.append(res)
-        citations.append({"nct_id": trial.nct_id, "citation": res["citation"], "snippet": res["criterion_text"][:200]})
+        citations.append(
+            {
+                "nct_id": trial.nct_id,
+                "citation": res["citation"],
+                "snippet": res["criterion_text"][:200],
+            }
+        )
 
     # Determine overall recommendation conservatively (safe clinical pre-screening logic)
     met_n = sum(1 for e in evaluations if e["status"] == "met")

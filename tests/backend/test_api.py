@@ -152,7 +152,13 @@ def test_health_and_openapi_docs(client: TestClient) -> None:
     spec = client.get("/openapi.json")
     assert spec.status_code == 200
     paths = spec.json()["paths"]
-    for expected in ["/patients", "/trials/search", "/screening/{patient_id}/run", "/chat", "/referrals/{referral_id}/approve"]:
+    for expected in [
+        "/patients",
+        "/trials/search",
+        "/screening/{patient_id}/run",
+        "/chat",
+        "/referrals/{referral_id}/approve",
+    ]:
         assert expected in paths, f"Missing endpoint in OpenAPI schema: {expected}"
 
 
@@ -178,7 +184,13 @@ def test_patient_crud_and_synthetic_guardrail(client: TestClient) -> None:
     # Reject non-synthetic patient flag (422)
     bad = client.post(
         "/patients",
-        json={"display_name": "Real?", "age": 40, "sex": "MALE", "country": "India", "is_synthetic": False},
+        json={
+            "display_name": "Real?",
+            "age": 40,
+            "sex": "MALE",
+            "country": "India",
+            "is_synthetic": False,
+        },
         headers=headers,
     )
     assert bad.status_code == 422
@@ -233,12 +245,22 @@ def test_patient_crud_and_synthetic_guardrail(client: TestClient) -> None:
 
 
 def test_referral_approval_rbac_and_audit_log(client: TestClient) -> None:
-    coord_headers = {"Authorization": f"Bearer {_login(client, 'coord@test.local', 'coord-pass-123')}"}
-    appr_headers = {"Authorization": f"Bearer {_login(client, 'approver@test.local', 'approver-pass-123')}"}
+    coord_headers = {
+        "Authorization": f"Bearer {_login(client, 'coord@test.local', 'coord-pass-123')}"
+    }
+    appr_headers = {
+        "Authorization": f"Bearer {_login(client, 'approver@test.local', 'approver-pass-123')}"
+    }
 
     pt = client.post(
         "/patients",
-        json={"display_name": "PT Audit", "age": 35, "sex": "MALE", "diagnoses": ["Asthma"], "country": "India"},
+        json={
+            "display_name": "PT Audit",
+            "age": 35,
+            "sex": "MALE",
+            "diagnoses": ["Asthma"],
+            "country": "India",
+        },
         headers=coord_headers,
     ).json()
 

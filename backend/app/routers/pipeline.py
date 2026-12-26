@@ -60,7 +60,9 @@ def get_dashboard_summary(
     ).scalar_one()
     total_runs = db.execute(select(func.count(ScreeningRun.id))).scalar_one()
 
-    latest_pipe = db.execute(select(PipelineRun).order_by(PipelineRun.id.desc()).limit(1)).scalar_one_or_none()
+    latest_pipe = db.execute(
+        select(PipelineRun).order_by(PipelineRun.id.desc()).limit(1)
+    ).scalar_one_or_none()
     breakdown = db.execute(select(ConditionRecruitmentSummary)).scalars().all()
 
     return DashboardSummaryResponse(

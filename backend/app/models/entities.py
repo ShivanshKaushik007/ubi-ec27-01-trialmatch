@@ -57,9 +57,7 @@ def _utcnow() -> datetime:
 
 class User(Base):
     __tablename__ = "users"
-    __table_args__ = (
-        CheckConstraint("role IN ('standard', 'approver')", name="ck_users_role"),
-    )
+    __table_args__ = (CheckConstraint("role IN ('standard', 'approver')", name="ck_users_role"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
@@ -67,7 +65,9 @@ class User(Base):
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="standard")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
 
 
 class Patient(Base):
@@ -91,8 +91,12 @@ class Patient(Base):
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     lab_flags: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
@@ -106,7 +110,9 @@ class Trial(Base):
             "min_age_years IS NULL OR max_age_years IS NULL OR min_age_years <= max_age_years",
             name="ck_trials_age_range",
         ),
-        Index("ix_trials_cond_phase_status", "primary_condition", "primary_phase", "overall_status"),
+        Index(
+            "ix_trials_cond_phase_status", "primary_condition", "primary_phase", "overall_status"
+        ),
     )
 
     nct_id: Mapped[str] = mapped_column(String(16), primary_key=True)
@@ -129,12 +135,16 @@ class Trial(Base):
     enrollment_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_update_post_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
     ingestion_date: Mapped[str] = mapped_column(String(20), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
 
-    sites: Mapped[list[TrialSite]] = relationship(back_populates="trial", cascade="all, delete-orphan")
+    sites: Mapped[list[TrialSite]] = relationship(
+        back_populates="trial", cascade="all, delete-orphan"
+    )
     criteria: Mapped[list[EligibilityCriterion]] = relationship(
         back_populates="trial", cascade="all, delete-orphan"
     )
@@ -143,7 +153,9 @@ class Trial(Base):
 class TrialSite(Base):
     __tablename__ = "trial_sites"
     __table_args__ = (
-        UniqueConstraint("nct_id", "facility", "city_norm", "country", name="uq_trial_site_identity"),
+        UniqueConstraint(
+            "nct_id", "facility", "city_norm", "country", name="uq_trial_site_identity"
+        ),
         Index("ix_trial_sites_country", "country"),
     )
 
@@ -170,7 +182,9 @@ class TrialSite(Base):
 class EligibilityCriterion(Base):
     __tablename__ = "eligibility_criteria"
     __table_args__ = (
-        CheckConstraint("criterion_type IN ('inclusion', 'exclusion', 'general')", name="ck_elig_type"),
+        CheckConstraint(
+            "criterion_type IN ('inclusion', 'exclusion', 'general')", name="ck_elig_type"
+        ),
         UniqueConstraint("nct_id", "criterion_index", name="uq_elig_nct_idx"),
     )
 
@@ -189,7 +203,8 @@ class ScreeningRun(Base):
     __tablename__ = "screening_runs"
     __table_args__ = (
         CheckConstraint(
-            "recommendation IN ('REFER', 'REVIEW', 'DO_NOT_REFER')", name="ck_screening_recommendation"
+            "recommendation IN ('REFER', 'REVIEW', 'DO_NOT_REFER')",
+            name="ck_screening_recommendation",
         ),
         CheckConstraint("status IN ('COMPLETED', 'FAILED', 'TIMEOUT')", name="ck_screening_status"),
     )
@@ -201,7 +216,9 @@ class ScreeningRun(Base):
     nct_id: Mapped[str] = mapped_column(
         String(16), ForeignKey("trials.nct_id", ondelete="CASCADE"), nullable=False, index=True
     )
-    requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    requested_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     recommendation: Mapped[str] = mapped_column(String(30), nullable=False)
     fit_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     criteria_evaluation: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
@@ -210,7 +227,9 @@ class ScreeningRun(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="COMPLETED")
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
 
 
 class Referral(Base):
@@ -241,10 +260,16 @@ class Referral(Base):
     status: Mapped[str] = mapped_column(String(25), nullable=False, default="PENDING_APPROVAL")
     rationale: Mapped[str] = mapped_column(Text, nullable=False, default="")
     coordinator_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
@@ -252,9 +277,7 @@ class Referral(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_log"
-    __table_args__ = (
-        Index("ix_audit_entity", "entity_type", "entity_id"),
-    )
+    __table_args__ = (Index("ix_audit_entity", "entity_type", "entity_id"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     entity_type: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -262,11 +285,15 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(40), nullable=False)
     old_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
     new_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
-    actor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    actor_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     actor_email: Mapped[str] = mapped_column(String(255), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     metadata_json: Mapped[dict] = mapped_column("metadata", JSONType, nullable=False, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
 
 
 class ConditionRecruitmentSummary(Base):
@@ -292,7 +319,9 @@ class PipelineRun(Base):
     criteria_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     dq_passed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
 
     dq_checks: Mapped[list[DQCheckResult]] = relationship(
         back_populates="pipeline_run", cascade="all, delete-orphan"
@@ -312,7 +341,9 @@ class DQCheckResult(Base):
     total_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     severity: Mapped[str] = mapped_column(String(20), nullable=False, default="error")
     details: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
 
     pipeline_run: Mapped[PipelineRun] = relationship(back_populates="dq_checks")
 
@@ -331,7 +362,9 @@ class CriteriaChunk(Base):
     nct_id: Mapped[str] = mapped_column(
         String(16), ForeignKey("trials.nct_id", ondelete="CASCADE"), nullable=False, index=True
     )
-    section: Mapped[str] = mapped_column(String(40), nullable=False)  # inclusion|exclusion|brief_summary|arms_interventions
+    section: Mapped[str] = mapped_column(
+        String(40), nullable=False
+    )  # inclusion|exclusion|brief_summary|arms_interventions
     criterion_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     primary_condition: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -342,4 +375,6 @@ class CriteriaChunk(Base):
     chunk_text: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     embedding: Mapped[list[float]] = mapped_column(EmbeddingType, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )

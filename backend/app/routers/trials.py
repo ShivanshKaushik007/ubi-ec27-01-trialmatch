@@ -54,7 +54,9 @@ def search_trials_endpoint(
     phase: str | None = Query(default=None),
     country: str | None = Query(default=None),
     distance_band: str | None = Query(default=None),
-    patient_id: int | None = Query(default=None, description="Rank trials for this synthetic patient"),
+    patient_id: int | None = Query(
+        default=None, description="Rank trials for this synthetic patient"
+    ),
     q: str | None = Query(default=None, description="Keyword in title, NCT ID, or facility"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),

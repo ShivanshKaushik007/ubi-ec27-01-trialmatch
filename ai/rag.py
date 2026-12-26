@@ -165,7 +165,9 @@ def answer_question(
     try:
         answer_text, model_used = llm_fn(system_prompt=RAG_SYSTEM_PROMPT, user_prompt=user_prompt)
     except LLMClientError as exc:
-        logger.warning("LLM unavailable during RAG call; returning extractive snippet fallback: %s", exc)
+        logger.warning(
+            "LLM unavailable during RAG call; returning extractive snippet fallback: %s", exc
+        )
         # Safe extractive fallback keeps citations verifiable when Ollama is offline
         top = relevant[0]
         answer_text = (
@@ -175,16 +177,20 @@ def answer_question(
         model_used = "extractive-fallback"
 
     abstained = "not found in the available sources" in answer_text.lower()
-    citations = [] if abstained else [
-        {
-            "nct_id": ch["nct_id"],
-            "section": ch["section"],
-            "chunk_index": ch["chunk_index"],
-            "score": ch["score"],
-            "snippet": ch["snippet"][:320],
-        }
-        for ch in relevant
-    ]
+    citations = (
+        []
+        if abstained
+        else [
+            {
+                "nct_id": ch["nct_id"],
+                "section": ch["section"],
+                "chunk_index": ch["chunk_index"],
+                "score": ch["score"],
+                "snippet": ch["snippet"][:320],
+            }
+            for ch in relevant
+        ]
+    )
 
     return {
         "question": question,

@@ -33,7 +33,9 @@ def generate_text(
     prov = (provider or os.getenv("LLM_PROVIDER", "ollama")).strip().lower()
     mdl = (model or os.getenv("LLM_MODEL", "qwen2.5:7b")).strip()
     temp = float(temperature if temperature is not None else os.getenv("LLM_TEMPERATURE", "0.1"))
-    timeout = int(timeout_seconds if timeout_seconds is not None else os.getenv("LLM_TIMEOUT_SECONDS", "90"))
+    timeout = int(
+        timeout_seconds if timeout_seconds is not None else os.getenv("LLM_TIMEOUT_SECONDS", "90")
+    )
 
     if prov == "ollama":
         base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
@@ -63,7 +65,9 @@ def generate_text(
         api_key = os.getenv("LLM_API_KEY", "").strip()
         base_url = os.getenv("LLM_API_BASE_URL", "").rstrip("/")
         if not api_key or not base_url:
-            raise LLMClientError("LLM_API_KEY and LLM_API_BASE_URL must be set for openai_compat provider.")
+            raise LLMClientError(
+                "LLM_API_KEY and LLM_API_BASE_URL must be set for openai_compat provider."
+            )
         url = f"{base_url}/chat/completions"
         payload = {
             "model": mdl,
@@ -75,7 +79,9 @@ def generate_text(
         }
         try:
             with httpx.Client(timeout=timeout) as client:
-                resp = client.post(url, headers={"Authorization": f"Bearer {api_key}"}, json=payload)
+                resp = client.post(
+                    url, headers={"Authorization": f"Bearer {api_key}"}, json=payload
+                )
                 resp.raise_for_status()
                 data = resp.json()
             text = data["choices"][0]["message"]["content"].strip()
@@ -104,4 +110,6 @@ def generate_text(
         except Exception as exc:
             raise LLMClientError(f"Gemini LLM call failed: {exc}") from exc
 
-    raise LLMClientError(f"Unsupported LLM_PROVIDER='{prov}'. Use ollama, openai_compat, or gemini.")
+    raise LLMClientError(
+        f"Unsupported LLM_PROVIDER='{prov}'. Use ollama, openai_compat, or gemini."
+    )

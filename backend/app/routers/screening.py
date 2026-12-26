@@ -20,7 +20,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/screening", tags=["Pre-Screening Agent"])
 
 
-@router.post("/{patient_id}/run", response_model=ScreeningRunResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{patient_id}/run", response_model=ScreeningRunResponse, status_code=status.HTTP_201_CREATED
+)
 def run_screening(
     patient_id: int,
     payload: ScreeningRunRequest,
@@ -62,7 +64,9 @@ def run_screening(
         db.add(run)
         db.commit()
         db.refresh(run)
-        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="Agent timed out.") from exc
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="Agent timed out."
+        ) from exc
 
     duration_ms = int((time.perf_counter() - started) * 1000)
     run = ScreeningRun(
@@ -83,7 +87,11 @@ def run_screening(
 
     draft_referral_id: int | None = agent_result.get("draft_referral_id")
     # Create pending draft referral if requested and not already created by the agent tool
-    if payload.create_draft_referral and draft_referral_id is None and run.recommendation != "DO_NOT_REFER":
+    if (
+        payload.create_draft_referral
+        and draft_referral_id is None
+        and run.recommendation != "DO_NOT_REFER"
+    ):
         draft = Referral(
             patient_id=patient.id,
             nct_id=trial.nct_id,
@@ -175,7 +183,9 @@ def get_screening_run(
 ) -> ScreeningRunResponse:
     r = db.get(ScreeningRun, run_id)
     if r is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Screening run not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Screening run not found."
+        )
     return ScreeningRunResponse(
         id=r.id,
         patient_id=r.patient_id,

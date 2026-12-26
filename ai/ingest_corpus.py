@@ -78,7 +78,7 @@ def ingest_trial_corpus(
     for start in range(0, len(pending_chunks), batch_size):
         batch = pending_chunks[start : start + batch_size]
         vectors = embed_fn([item["chunk_text"] for item in batch])
-        for item, vec in zip(batch, vectors):
+        for item, vec in zip(batch, vectors, strict=True):
             existing = item.pop("_existing")
             if existing is not None:
                 for field in [
@@ -97,14 +97,21 @@ def ingest_trial_corpus(
                 db.add(CriteriaChunk(**item, embedding=vec))
             upserted += 1
         db.commit()
-        logger.info("Indexed batch %d/%d (%d total upserted)", start + len(batch), len(pending_chunks), upserted)
+        logger.info(
+            "Indexed batch %d/%d (%d total upserted)",
+            start + len(batch),
+            len(pending_chunks),
+            upserted,
+        )
 
     return {"trials_scanned": len(trials), "chunks_upserted": upserted, "chunks_skipped": skipped}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Chunk & embed trial corpus into pgvector.")
-    parser.add_argument("--limit", type=int, default=None, help="Optional max number of trials to index")
+    parser.add_argument(
+        "--limit", type=int, default=None, help="Optional max number of trials to index"
+    )
     parser.add_argument("--batch-size", type=int, default=64)
     args = parser.parse_args()
 

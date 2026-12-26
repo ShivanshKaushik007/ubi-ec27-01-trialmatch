@@ -89,7 +89,9 @@ def test_quality_checks_all_pass_and_detect_bad_rows() -> None:
     bad_studies.loc[0, "min_age_years"] = 80
     bad_studies.loc[0, "max_age_years"] = 20
     bad_studies.loc[0, "nct_id"] = "INVALID_ID"
-    bad_checks = {c["check_name"]: c for c in run_quality_checks({**silver, "studies": bad_studies})}
+    bad_checks = {
+        c["check_name"]: c for c in run_quality_checks({**silver, "studies": bad_studies})
+    }
     assert bad_checks["age_range_valid"]["passed"] is False
     assert bad_checks["nct_id_unique_and_format"]["passed"] is False
 

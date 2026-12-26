@@ -117,12 +117,30 @@ def main() -> None:
     default_data_dir = os.getenv("PIPELINE_DATA_DIR", "pipelines/data")
     default_max = int(os.getenv("PIPELINE_MAX_STUDIES_PER_CONDITION", "700"))
 
-    parser = argparse.ArgumentParser(description="Run TrialMatch Bronze -> Silver -> Gold pipeline.")
-    parser.add_argument("--all", action="store_true", help="Fetch API, build Silver/Gold Delta, run DQ, and load DB")
-    parser.add_argument("--sample", action="store_true", help="Run offline using pipelines/data_sample/sample_studies.json")
-    parser.add_argument("--skip-fetch", action="store_true", help="Reuse existing Bronze files instead of calling API")
-    parser.add_argument("--load-db", action="store_true", help="Load Gold/Silver/DQ results into PostgreSQL")
-    parser.add_argument("--no-delta", action="store_true", help="Skip writing Delta tables (useful in lightweight tests)")
+    parser = argparse.ArgumentParser(
+        description="Run TrialMatch Bronze -> Silver -> Gold pipeline."
+    )
+    parser.add_argument(
+        "--all", action="store_true", help="Fetch API, build Silver/Gold Delta, run DQ, and load DB"
+    )
+    parser.add_argument(
+        "--sample",
+        action="store_true",
+        help="Run offline using pipelines/data_sample/sample_studies.json",
+    )
+    parser.add_argument(
+        "--skip-fetch",
+        action="store_true",
+        help="Reuse existing Bronze files instead of calling API",
+    )
+    parser.add_argument(
+        "--load-db", action="store_true", help="Load Gold/Silver/DQ results into PostgreSQL"
+    )
+    parser.add_argument(
+        "--no-delta",
+        action="store_true",
+        help="Skip writing Delta tables (useful in lightweight tests)",
+    )
     parser.add_argument("--data-dir", type=Path, default=Path(default_data_dir))
     parser.add_argument("--date", default=date.today().isoformat())
     parser.add_argument("--conditions", default=default_conditions)

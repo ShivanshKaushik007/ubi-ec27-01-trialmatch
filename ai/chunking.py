@@ -90,7 +90,9 @@ def build_chunks_for_trial(
     # 2) Brief summary chunks
     if brief_summary and brief_summary.strip():
         for idx, piece in enumerate(split_long_text(brief_summary.strip()), start=1):
-            enriched_text = f"[{nct_id} | brief_summary | {primary_condition} | {primary_phase}] {piece}"
+            enriched_text = (
+                f"[{nct_id} | brief_summary | {primary_condition} | {primary_phase}] {piece}"
+            )
             chunks.append(
                 {
                     **common_meta,

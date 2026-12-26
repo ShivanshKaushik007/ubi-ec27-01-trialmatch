@@ -68,7 +68,9 @@ def create_patient(
 ) -> Patient:
     """Create a de-identified synthetic patient profile."""
     ext_code = payload.external_code or f"SYN-PT-{uuid.uuid4().hex[:8].upper()}"
-    existing = db.execute(select(Patient).where(Patient.external_code == ext_code)).scalar_one_or_none()
+    existing = db.execute(
+        select(Patient).where(Patient.external_code == ext_code)
+    ).scalar_one_or_none()
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

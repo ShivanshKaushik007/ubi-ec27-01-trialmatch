@@ -13,14 +13,23 @@ from ai.agent import compare_profile_to_criterion, run_agent
 from ai.chunking import build_chunks_for_trial, split_long_text
 from ai.rag import ABSTENTION_TEXT, answer_question
 from backend.app.core.database import Base
-from backend.app.models.entities import CriteriaChunk, EligibilityCriterion, Patient, Referral, Trial, TrialSite
+from backend.app.models.entities import (
+    CriteriaChunk,
+    EligibilityCriterion,
+    Patient,
+    Referral,
+    Trial,
+    TrialSite,
+)
 
 
 def _toy_embed(text: str) -> list[float]:
     """Deterministic 4-dim bag-of-concept embedding for offline unit tests."""
     low = text.lower()
     vec = [
-        1.0 if ("asthma" in low or "smoker" in low or "washout" in low or "biologic" in low) else 0.0,
+        1.0
+        if ("asthma" in low or "smoker" in low or "washout" in low or "biologic" in low)
+        else 0.0,
         1.0 if ("diabetes" in low or "hba1c" in low or "metformin" in low) else 0.0,
         1.0 if ("breast" in low or "chemotherapy" in low or "her2" in low) else 0.0,
         1.0 if ("hypertension" in low or "potassium" in low or "blood pressure" in low) else 0.0,
@@ -40,12 +49,26 @@ def test_chunking_by_bullet_and_overlap() -> None:
         brief_summary="Short asthma trial summary.",
         arms_interventions_text="Arm: Active\nIntervention: Sample-Mab",
         criteria_bullets=[
-            {"criterion_type": "inclusion", "criterion_index": 1, "criterion_text": "Age 18 to 75 years."},
-            {"criterion_type": "exclusion", "criterion_index": 2, "criterion_text": "Current smoker."},
+            {
+                "criterion_type": "inclusion",
+                "criterion_index": 1,
+                "criterion_text": "Age 18 to 75 years.",
+            },
+            {
+                "criterion_type": "exclusion",
+                "criterion_index": 2,
+                "criterion_text": "Current smoker.",
+            },
         ],
     )
     sections = [c["section"] for c in chunks]
-    assert sections == ["inclusion", "exclusion", "brief_summary", "arms_interventions", "arms_interventions"]
+    assert sections == [
+        "inclusion",
+        "exclusion",
+        "brief_summary",
+        "arms_interventions",
+        "arms_interventions",
+    ]
     assert "NCT90000001" in chunks[0]["chunk_text"]
 
     long_text = " ".join(f"word{i}" for i in range(500))
@@ -54,7 +77,9 @@ def test_chunking_by_bullet_and_overlap() -> None:
 
 
 def test_rag_cites_and_abstains_on_unanswerable() -> None:
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
     Session = sessionmaker(bind=engine)
     Base.metadata.create_all(bind=engine)
 
@@ -95,7 +120,10 @@ def test_rag_cites_and_abstains_on_unanswerable() -> None:
             db,
             question="What washout period for biologic therapy?",
             embed_fn=_toy_embed,
-            llm_fn=lambda system_prompt, user_prompt: ("16-week washout [NCT90000001 | exclusion].", "mock"),
+            llm_fn=lambda system_prompt, user_prompt: (
+                "16-week washout [NCT90000001 | exclusion].",
+                "mock",
+            ),
         )
         assert ok["abstained"] is False
         assert ok["citations"][0]["nct_id"] == "NCT90000001"
@@ -123,14 +151,24 @@ def test_hybrid_rule_eval_and_missing_lab_flag() -> None:
     )
 
     age_res = compare_profile_to_criterion(
-        patient, {"criterion_index": 1, "criterion_type": "inclusion", "criterion_text": "Age 18 to 75 years."}, trial
+        patient,
+        {
+            "criterion_index": 1,
+            "criterion_type": "inclusion",
+            "criterion_text": "Age 18 to 75 years.",
+        },
+        trial,
     )
     assert age_res["status"] == "met"
     assert age_res["evaluation_method"] == "rule"
 
     lab_res = compare_profile_to_criterion(
         patient,
-        {"criterion_index": 2, "criterion_type": "inclusion", "criterion_text": "Blood eosinophils >= 300 cells/uL."},
+        {
+            "criterion_index": 2,
+            "criterion_type": "inclusion",
+            "criterion_text": "Blood eosinophils >= 300 cells/uL.",
+        },
         trial,
     )
     assert lab_res["status"] == "unknown"
@@ -138,7 +176,9 @@ def test_hybrid_rule_eval_and_missing_lab_flag() -> None:
 
 
 def test_agent_produces_trace_citations_and_pending_referral() -> None:
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
     Session = sessionmaker(bind=engine)
     Base.metadata.create_all(bind=engine)
 

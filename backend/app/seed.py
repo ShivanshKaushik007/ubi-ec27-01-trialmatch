@@ -111,7 +111,9 @@ def main() -> None:
     # Also ensure sample JSON path is noted if operator runs offline
     sample_path = Path("pipelines/data_sample/sample_studies.json")
     if sample_path.exists():
-        logger.info("Next step: load trials via `python -m pipelines.run_pipeline --sample --load-db` (or `--all`).")
+        logger.info(
+            "Next step: load trials via `python -m pipelines.run_pipeline --sample --load-db` (or `--all`)."
+        )
 
 
 if __name__ == "__main__":

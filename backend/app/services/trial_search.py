@@ -143,7 +143,9 @@ def search_trials(
 
     if condition:
         pattern = f"%{condition.strip()}%"
-        stmt = stmt.where((Trial.primary_condition.ilike(pattern)) | (Trial.conditions.ilike(pattern)))
+        stmt = stmt.where(
+            (Trial.primary_condition.ilike(pattern)) | (Trial.conditions.ilike(pattern))
+        )
     if phase:
         stmt = stmt.where(Trial.phases.ilike(f"%{phase.strip()}%"))
     if country:
@@ -166,13 +168,17 @@ def search_trials(
             and site.latitude is not None
             and site.longitude is not None
         ):
-            distance_km = haversine_km(patient.latitude, patient.longitude, site.latitude, site.longitude)
+            distance_km = haversine_km(
+                patient.latitude, patient.longitude, site.latitude, site.longitude
+            )
         band = classify_distance_band(distance_km)
 
         if distance_band and band.lower() != distance_band.strip().lower():
             continue
 
-        fit_score, breakdown = compute_fit_score(trial, patient, distance_km, condition_filter=condition)
+        fit_score, breakdown = compute_fit_score(
+            trial, patient, distance_km, condition_filter=condition
+        )
         proto_eligible: bool | None = None
         proto_notes: list[str] = []
         if patient is not None:

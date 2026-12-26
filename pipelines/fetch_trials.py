@@ -140,7 +140,9 @@ def run_fetch(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Fetch ClinicalTrials.gov v2 studies into Bronze.")
     parser.add_argument("--data-dir", type=Path, default=Path("pipelines/data"))
-    parser.add_argument("--date", default=date.today().isoformat(), help="Ingestion date YYYY-MM-DD")
+    parser.add_argument(
+        "--date", default=date.today().isoformat(), help="Ingestion date YYYY-MM-DD"
+    )
     parser.add_argument(
         "--conditions",
         default=",".join(DEFAULT_CONDITIONS),
@@ -153,7 +155,9 @@ def main() -> None:
     conditions = [c.strip() for c in args.conditions.split(",") if c.strip()]
     summary = run_fetch(args.data_dir, conditions, args.date, args.max_per_condition)
     total = sum(item["studies_fetched"] for item in summary)
-    logger.info("Bronze fetch complete: %d raw study records across %d conditions.", total, len(conditions))
+    logger.info(
+        "Bronze fetch complete: %d raw study records across %d conditions.", total, len(conditions)
+    )
 
 
 if __name__ == "__main__":

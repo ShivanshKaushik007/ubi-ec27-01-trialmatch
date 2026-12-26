@@ -87,7 +87,9 @@ def load_to_postgres(
                     updated_at = NOW()
                 """
             )
-            trial_rows = [{k: _clean_val(v) for k, v in rec.items()} for rec in studies_df.to_dict("records")]
+            trial_rows = [
+                {k: _clean_val(v) for k, v in rec.items()} for rec in studies_df.to_dict("records")
+            ]
             conn.execute(trial_sql, trial_rows)
             counts["trials"] = len(trial_rows)
 
@@ -175,7 +177,9 @@ def load_to_postgres(
                     "country": str(rec["country"]),
                     "trial_count": int(rec["trial_count"]),
                     "site_count": int(rec["site_count"]),
-                    "total_enrollment": int(rec["total_enrollment"]) if pd.notna(rec["total_enrollment"]) else 0,
+                    "total_enrollment": int(rec["total_enrollment"])
+                    if pd.notna(rec["total_enrollment"])
+                    else 0,
                 }
                 for rec in summary_df.to_dict("records")
             ]

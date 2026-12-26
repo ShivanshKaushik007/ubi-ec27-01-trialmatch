@@ -12,9 +12,11 @@ COPY ai ./ai
 COPY pipelines ./pipelines
 COPY infra ./infra
 
+RUN sed -i 's/\r$//' backend/entrypoint.sh && chmod +x backend/entrypoint.sh
+
 ENV PYTHONPATH=/app
 ENV PYTHONUNBUFFERED=1
 
 EXPOSE 8000
 
-CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["./backend/entrypoint.sh"]

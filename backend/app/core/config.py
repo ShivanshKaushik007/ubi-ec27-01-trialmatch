@@ -19,7 +19,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # Database
-    database_url: str = "postgresql+psycopg://trialmatch:change-me-local-only@localhost:5432/trialmatch"
+    database_url: str = (
+        "postgresql+psycopg://trialmatch:change-me-local-only@localhost:5432/trialmatch"
+    )
 
     # JWT / Auth
     jwt_secret: str = "dev-only-change-in-env-file"

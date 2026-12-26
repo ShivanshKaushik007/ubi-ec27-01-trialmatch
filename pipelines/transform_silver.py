@@ -110,7 +110,9 @@ def normalize_phases(phases: list[str] | None) -> str:
     """Normalize a list of study phases into a sorted comma-separated string (e.g. 'PHASE2,PHASE3')."""
     if not phases:
         return "NA"
-    normalized = sorted({_PHASE_MAP.get(str(p).strip().upper(), str(p).strip().upper()) for p in phases if p})
+    normalized = sorted(
+        {_PHASE_MAP.get(str(p).strip().upper(), str(p).strip().upper()) for p in phases if p}
+    )
     return ",".join(normalized) if normalized else "NA"
 
 
@@ -206,7 +208,9 @@ def _extract_arms_text(protocol: dict[str, Any]) -> str:
     return "\n".join(p for p in parts if p)
 
 
-def flatten_study(study: dict[str, Any], ingestion_date: str, condition_query: str = "") -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+def flatten_study(
+    study: dict[str, Any], ingestion_date: str, condition_query: str = ""
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """Flatten one raw ClinicalTrials.gov v2 study JSON into (study_row, site_rows, criterion_rows)."""
     protocol = study.get("protocolSection", {}) or {}
     ident = protocol.get("identificationModule", {}) or {}
@@ -304,7 +308,9 @@ def flatten_study(study: dict[str, Any], ingestion_date: str, condition_query: s
     return study_row, site_rows, criterion_rows
 
 
-def load_bronze_studies(bronze_dir: Path, ingestion_date: str | None = None) -> list[tuple[dict[str, Any], str, str]]:
+def load_bronze_studies(
+    bronze_dir: Path, ingestion_date: str | None = None
+) -> list[tuple[dict[str, Any], str, str]]:
     """Read raw study JSON envelopes from Bronze directory (or a single sample JSON file)."""
     if bronze_dir.is_file():
         files = [bronze_dir]
@@ -364,24 +370,30 @@ def build_silver_tables(
 
     if not studies_df.empty:
         # Deduplicate deterministically: keep latest last_update_post_date per nct_id
-        studies_df["_sort_date"] = pd.to_datetime(studies_df["last_update_post_date"], errors="coerce")
+        studies_df["_sort_date"] = pd.to_datetime(
+            studies_df["last_update_post_date"], errors="coerce"
+        )
         studies_df = (
-            studies_df.sort_values(["nct_id", "_sort_date"], ascending=[True, False], na_position="last")
+            studies_df.sort_values(
+                ["nct_id", "_sort_date"], ascending=[True, False], na_position="last"
+            )
             .drop_duplicates(subset=["nct_id"], keep="first")
             .drop(columns=["_sort_date"])
             .reset_index(drop=True)
         )
-        latest_snap = dict(zip(studies_df["nct_id"], studies_df["last_update_post_date"].fillna("")))
+        latest_snap = dict(
+            zip(studies_df["nct_id"], studies_df["last_update_post_date"].fillna(""), strict=True)
+        )
 
         if not sites_df.empty:
-            sites_df = sites_df[
-                sites_df["nct_id"].map(latest_snap) == sites_df["_snap_date"]
-            ].drop(columns=["_snap_date"])
+            sites_df = sites_df[sites_df["nct_id"].map(latest_snap) == sites_df["_snap_date"]].drop(
+                columns=["_snap_date"]
+            )
 
         if not elig_df.empty:
-            elig_df = elig_df[
-                elig_df["nct_id"].map(latest_snap) == elig_df["_snap_date"]
-            ].drop(columns=["_snap_date"])
+            elig_df = elig_df[elig_df["nct_id"].map(latest_snap) == elig_df["_snap_date"]].drop(
+                columns=["_snap_date"]
+            )
 
     if not sites_df.empty:
         sites_df = sites_df.drop_duplicates(

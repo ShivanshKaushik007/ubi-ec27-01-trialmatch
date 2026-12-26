@@ -31,7 +31,13 @@ CONDITION_PROFILES: dict[str, dict[str, Any]] = {
         "age_range": (18, 78),
     },
     "Type 2 Diabetes": {
-        "medications": ["Metformin", "Empagliflozin", "Sitagliptin", "Insulin glargine", "Lisinopril"],
+        "medications": [
+            "Metformin",
+            "Empagliflozin",
+            "Sitagliptin",
+            "Insulin glargine",
+            "Lisinopril",
+        ],
         "lab_generator": lambda rng: {
             "hba1c_pct": round(rng.uniform(6.4, 10.8), 1),
             "egfr_ml_min": rng.choice([38, 52, 68, 84, 95, None]),

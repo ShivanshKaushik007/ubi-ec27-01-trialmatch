@@ -57,7 +57,16 @@ def build_gold_tables(silver: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame
 
     if sites_df.empty:
         trial_search_view = recruiting_df[study_cols].copy()
-        for col in ["site_index", "facility", "city", "state", "country", "site_status", "latitude", "longitude"]:
+        for col in [
+            "site_index",
+            "facility",
+            "city",
+            "state",
+            "country",
+            "site_status",
+            "latitude",
+            "longitude",
+        ]:
             trial_search_view[col] = None
     else:
         trial_search_view = recruiting_df[study_cols].merge(
@@ -73,7 +82,14 @@ def build_gold_tables(silver: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame
     # Aggregate recruiting trial & site counts by condition, phase, and country
     if trial_search_view.empty:
         summary_df = pd.DataFrame(
-            columns=["primary_condition", "primary_phase", "country", "trial_count", "site_count", "total_enrollment"]
+            columns=[
+                "primary_condition",
+                "primary_phase",
+                "country",
+                "trial_count",
+                "site_count",
+                "total_enrollment",
+            ]
         )
     else:
         summary_df = (
