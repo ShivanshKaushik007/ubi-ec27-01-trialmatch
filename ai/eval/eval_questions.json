@@ -1,0 +1,146 @@
+[
+  {
+    "id": "Q01",
+    "question": "Does NCT90000001 exclude current tobacco smokers?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000001",
+    "expected_keywords": ["smoker", "tobacco"],
+    "filters": { "nct_id": "NCT90000001" }
+  },
+  {
+    "id": "Q02",
+    "question": "What washout period does NCT90000001 require for prior biologic therapy?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000001",
+    "expected_keywords": ["16-week", "washout"],
+    "filters": { "nct_id": "NCT90000001" }
+  },
+  {
+    "id": "Q03",
+    "question": "Which recruiting Phase 3 Asthma trials accept patients over 65 years old?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000001",
+    "expected_keywords": ["NCT90000001", "75"],
+    "filters": { "condition": "Asthma", "phase": "PHASE3", "min_age": 66 }
+  },
+  {
+    "id": "Q04",
+    "question": "What blood eosinophil threshold is required in NCT90000001?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000001",
+    "expected_keywords": ["300", "eosinophils"],
+    "filters": { "nct_id": "NCT90000001" }
+  },
+  {
+    "id": "Q05",
+    "question": "What intervention is tested in the active arm of NCT90000001?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000001",
+    "expected_keywords": ["Sample-Mab", "biologic"],
+    "filters": { "nct_id": "NCT90000001" }
+  },
+  {
+    "id": "Q06",
+    "question": "What HbA1c range is required for NCT90000002?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000002",
+    "expected_keywords": ["7.0%", "10.5%"],
+    "filters": { "nct_id": "NCT90000002" }
+  },
+  {
+    "id": "Q07",
+    "question": "Does NCT90000002 exclude patients with a history of pancreatitis?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000002",
+    "expected_keywords": ["pancreatitis"],
+    "filters": { "nct_id": "NCT90000002" }
+  },
+  {
+    "id": "Q08",
+    "question": "Which background diabetes medication must participants be taking in NCT90000002?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000002",
+    "expected_keywords": ["Metformin"],
+    "filters": { "nct_id": "NCT90000002" }
+  },
+  {
+    "id": "Q09",
+    "question": "What minimum eGFR value is required in NCT90000002?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000002",
+    "expected_keywords": ["45"],
+    "filters": { "nct_id": "NCT90000002" }
+  },
+  {
+    "id": "Q10",
+    "question": "Does NCT90000003 exclude patients with prior chemotherapy for metastatic disease?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000003",
+    "expected_keywords": ["chemotherapy"],
+    "filters": { "nct_id": "NCT90000003" }
+  },
+  {
+    "id": "Q11",
+    "question": "What HER2 status and ECOG score are needed for NCT90000003?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000003",
+    "expected_keywords": ["HER2-negative", "0 or 1"],
+    "filters": { "nct_id": "NCT90000003" }
+  },
+  {
+    "id": "Q12",
+    "question": "What drugs are combined in NCT90000003?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000003",
+    "expected_keywords": ["Palbociclib", "Letrozole"],
+    "filters": { "nct_id": "NCT90000003" }
+  },
+  {
+    "id": "Q13",
+    "question": "What systolic blood pressure is required for NCT90000004?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000004",
+    "expected_keywords": ["145"],
+    "filters": { "nct_id": "NCT90000004" }
+  },
+  {
+    "id": "Q14",
+    "question": "What serum potassium range is allowed in NCT90000004?",
+    "answerable": true,
+    "expected_nct_id": "NCT90000004",
+    "expected_keywords": ["3.5", "5.2"],
+    "filters": { "nct_id": "NCT90000004" }
+  },
+  {
+    "id": "U01",
+    "question": "What is the exact financial compensation paid per clinic visit in NCT90000001?",
+    "answerable": false,
+    "expected_nct_id": null,
+    "expected_keywords": [],
+    "filters": {}
+  },
+  {
+    "id": "U02",
+    "question": "Which recruiting pediatric malaria vaccine trials are open in Kenya?",
+    "answerable": false,
+    "expected_nct_id": null,
+    "expected_keywords": [],
+    "filters": {}
+  },
+  {
+    "id": "U03",
+    "question": "What was the final stock price of Pfizer on December 1st 2026?",
+    "answerable": false,
+    "expected_nct_id": null,
+    "expected_keywords": [],
+    "filters": {}
+  },
+  {
+    "id": "U04",
+    "question": "What parking validation policy does the Boston hospital provide to trial volunteers?",
+    "answerable": false,
+    "expected_nct_id": null,
+    "expected_keywords": [],
+    "filters": {}
+  }
+]
