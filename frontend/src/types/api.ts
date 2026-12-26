@@ -1,0 +1,230 @@
+export type UserRole = "standard" | "approver";
+
+export interface User {
+  id: number;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  role: UserRole;
+  email: string;
+  full_name: string;
+}
+
+export interface PaginatedMeta {
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface Patient {
+  id: number;
+  external_code: string;
+  display_name: string;
+  age: number;
+  sex: "MALE" | "FEMALE" | "OTHER";
+  diagnoses: string[];
+  current_medications: string[];
+  city?: string | null;
+  country: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  lab_flags: Record<string, string | number | boolean>;
+  is_synthetic: true;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TrialSearchHit {
+  nct_id: string;
+  brief_title: string;
+  overall_status: string;
+  phases: string;
+  primary_phase: string;
+  conditions: string;
+  primary_condition: string;
+  min_age_years?: number | null;
+  max_age_years?: number | null;
+  sex: string;
+  enrollment_count?: number | null;
+  last_update_post_date?: string | null;
+  facility: string;
+  city?: string | null;
+  country: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  distance_km?: number | null;
+  distance_band?: string | null;
+  fit_score: number;
+  score_breakdown: Record<string, number>;
+  protocol_eligible?: boolean | null;
+  protocol_notes: string[];
+}
+
+export interface TrialDetail {
+  nct_id: string;
+  brief_title: string;
+  official_title?: string | null;
+  brief_summary?: string | null;
+  arms_interventions_text?: string | null;
+  overall_status: string;
+  phases: string;
+  primary_phase: string;
+  conditions: string;
+  primary_condition: string;
+  eligibility_criteria: string;
+  minimum_age_raw?: string | null;
+  maximum_age_raw?: string | null;
+  min_age_years?: number | null;
+  max_age_years?: number | null;
+  sex: string;
+  enrollment_count?: number | null;
+  last_update_post_date?: string | null;
+  sites: {
+    id: number;
+    facility: string;
+    city?: string | null;
+    state?: string | null;
+    country: string;
+    latitude?: number | null;
+    longitude?: number | null;
+  }[];
+  criteria: {
+    id: number;
+    criterion_type: string;
+    criterion_index: number;
+    criterion_text: string;
+  }[];
+}
+
+export interface TrialFilterOptions {
+  conditions: string[];
+  phases: string[];
+  countries: string[];
+  distance_bands: string[];
+}
+
+export interface CriterionEvaluation {
+  criterion_index: number;
+  criterion_type: string;
+  criterion_text: string;
+  status: "met" | "not_met" | "unknown";
+  evaluation_method: string;
+  rationale: string;
+  missing_lab?: string | null;
+  citation: string;
+}
+
+export interface ToolTraceEntry {
+  step: number;
+  tool_name: string;
+  inputs: Record<string, unknown>;
+  output_summary: string;
+  duration_ms: number;
+  error?: string | null;
+}
+
+export interface ScreeningRun {
+  id: number;
+  patient_id: number;
+  nct_id: string;
+  recommendation: string;
+  fit_score?: number | null;
+  criteria_evaluation: CriterionEvaluation[];
+  tool_trace: ToolTraceEntry[];
+  citations: { nct_id: string; citation?: string; snippet?: string }[];
+  status: string;
+  duration_ms?: number | null;
+  draft_referral_id?: number | null;
+  created_at: string;
+}
+
+export interface ChatResponse {
+  question: string;
+  answer: string;
+  abstained: boolean;
+  citations: {
+    nct_id: string;
+    section: string;
+    chunk_index: number;
+    score: number;
+    snippet: string;
+  }[];
+  model_used: string;
+  retrieval_time_ms: number;
+}
+
+export interface Referral {
+  id: number;
+  patient_id: number;
+  nct_id: string;
+  screening_run_id?: number | null;
+  status: "DRAFT" | "PENDING_APPROVAL" | "REFERRED" | "REJECTED";
+  rationale: string;
+  coordinator_notes?: string | null;
+  approved_by?: number | null;
+  approved_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuditLogEntry {
+  id: number;
+  action: string;
+  old_status?: string | null;
+  new_status?: string | null;
+  actor_email: string;
+  notes?: string | null;
+  created_at: string;
+}
+
+export interface DQCheck {
+  id: number;
+  check_name: string;
+  passed: boolean;
+  failed_count: number;
+  total_count: number;
+  severity: string;
+  details: string;
+  checked_at: string;
+}
+
+export interface PipelineRun {
+  id: number;
+  ingestion_date: string;
+  status: string;
+  studies_count: number;
+  sites_count: number;
+  criteria_count: number;
+  dq_passed: boolean;
+  notes: string;
+  completed_at: string;
+  dq_checks: DQCheck[];
+}
+
+export interface DashboardSummary {
+  total_trials: number;
+  recruiting_trials: number;
+  total_sites: number;
+  total_patients: number;
+  total_referrals: number;
+  pending_referrals: number;
+  approved_referrals: number;
+  total_screening_runs: number;
+  latest_dq_passed?: boolean | null;
+  condition_breakdown: {
+    primary_condition: string;
+    primary_phase: string;
+    country: string;
+    trial_count: number;
+    site_count: number;
+    total_enrollment: number;
+  }[];
+}
