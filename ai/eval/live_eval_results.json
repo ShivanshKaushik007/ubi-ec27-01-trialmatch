@@ -1,0 +1,363 @@
+{
+  "ac02_age_accuracy": "40/40 (100.0%)",
+  "ac02_sex_accuracy": "40/40 (100.0%)",
+  "ac02_sample": [
+    {
+      "nct_id": "NCT00001406",
+      "min_raw": "1 Year",
+      "min_yrs": 1.0,
+      "max_raw": "100 Years",
+      "max_yrs": 100.0,
+      "sex": "ALL"
+    },
+    {
+      "nct_id": "NCT00001532",
+      "min_raw": "2 Years",
+      "min_yrs": 2.0,
+      "max_raw": "90 Years",
+      "max_yrs": 90.0,
+      "sex": "ALL"
+    },
+    {
+      "nct_id": "NCT00005095",
+      "min_raw": "18 Years",
+      "min_yrs": 18.0,
+      "max_raw": "80 Years",
+      "max_yrs": 80.0,
+      "sex": "FEMALE"
+    },
+    {
+      "nct_id": "NCT00081523",
+      "min_raw": "2 Years",
+      "min_yrs": 2.0,
+      "max_raw": "90 Years",
+      "max_yrs": 90.0,
+      "sex": "ALL"
+    },
+    {
+      "nct_id": "NCT00221897",
+      "min_raw": "18 Years",
+      "min_yrs": 18.0,
+      "max_raw": null,
+      "max_yrs": null,
+      "sex": "ALL"
+    },
+    {
+      "nct_id": "NCT00286637",
+      "min_raw": "18 Years",
+      "min_yrs": 18.0,
+      "max_raw": null,
+      "max_yrs": null,
+      "sex": "ALL"
+    },
+    {
+      "nct_id": "NCT00341237",
+      "min_raw": "18 Years",
+      "min_yrs": 18.0,
+      "max_raw": "120 Years",
+      "max_yrs": 120.0,
+      "sex": "ALL"
+    },
+    {
+      "nct_id": "NCT00451022",
+      "min_raw": "18 Years",
+      "min_yrs": 18.0,
+      "max_raw": null,
+      "max_yrs": null,
+      "sex": "ALL"
+    }
+  ],
+  "ac04_agent_citation_rate": "10/10 (100%)",
+  "ac04_runs": [
+    {
+      "run": 1,
+      "nct_id": "NCT00001406",
+      "criteria_count": 14,
+      "citations_count": 14,
+      "trace_steps": 4,
+      "recommendation": "REVIEW",
+      "valid": true
+    },
+    {
+      "run": 2,
+      "nct_id": "NCT00001532",
+      "criteria_count": 22,
+      "citations_count": 22,
+      "trace_steps": 4,
+      "recommendation": "REVIEW",
+      "valid": true
+    },
+    {
+      "run": 3,
+      "nct_id": "NCT00005095",
+      "criteria_count": 15,
+      "citations_count": 15,
+      "trace_steps": 4,
+      "recommendation": "REVIEW",
+      "valid": true
+    },
+    {
+      "run": 4,
+      "nct_id": "NCT00081523",
+      "criteria_count": 8,
+      "citations_count": 8,
+      "trace_steps": 4,
+      "recommendation": "REVIEW",
+      "valid": true
+    },
+    {
+      "run": 5,
+      "nct_id": "NCT00221897",
+      "criteria_count": 7,
+      "citations_count": 7,
+      "trace_steps": 4,
+      "recommendation": "REVIEW",
+      "valid": true
+    },
+    {
+      "run": 6,
+      "nct_id": "NCT00286637",
+      "criteria_count": 8,
+      "citations_count": 8,
+      "trace_steps": 4,
+      "recommendation": "REVIEW",
+      "valid": true
+    },
+    {
+      "run": 7,
+      "nct_id": "NCT00341237",
+      "criteria_count": 7,
+      "citations_count": 7,
+      "trace_steps": 4,
+      "recommendation": "REVIEW",
+      "valid": true
+    },
+    {
+      "run": 8,
+      "nct_id": "NCT00451022",
+      "criteria_count": 5,
+      "citations_count": 5,
+      "trace_steps": 4,
+      "recommendation": "REVIEW",
+      "valid": true
+    },
+    {
+      "run": 9,
+      "nct_id": "NCT00477100",
+      "criteria_count": 5,
+      "citations_count": 5,
+      "trace_steps": 4,
+      "recommendation": "REVIEW",
+      "valid": true
+    },
+    {
+      "run": 10,
+      "nct_id": "NCT00576069",
+      "criteria_count": 5,
+      "citations_count": 5,
+      "trace_steps": 4,
+      "recommendation": "REVIEW",
+      "valid": true
+    }
+  ],
+  "rag_total_questions": 20,
+  "rag_answerable": 16,
+  "rag_unanswerable": 4,
+  "rag_retrieval_hit_rate": "14/16 (87.5%)",
+  "rag_nct_citation_correct": "14/16",
+  "rag_unanswerable_abstained": "4/4 (100.0%)",
+  "rag_details": [
+    {
+      "nct_id": "NCT00001406",
+      "answerable": true,
+      "question": "Does NCT00001406 exclude pregnant females?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 10573.58,
+      "answer": "[NCT00001406 | exclusion #14] Females must not be pregnant."
+    },
+    {
+      "nct_id": "NCT00001532",
+      "answerable": true,
+      "question": "Does NCT00001532 include patients with pulmonary disease?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 178.7,
+      "answer": "[NCT00001532 | eligibility #3] and [NCT00001532 | eligibility #6] indicate that the trial includes patients with chronic obstructive pulmonary diseases and pulmonary function tests consistent with pul"
+    },
+    {
+      "nct_id": "NCT00005095",
+      "answerable": true,
+      "question": "Who is in the high risk arm of NCT00005095?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 192.47,
+      "answer": "Arm: High Risk for Ovarian Cancer [NCT00005095 | arms_interventions #1]. Women who are at increased risk of ovarian cancer based on family or personal medical history who are participating in the Nort"
+    },
+    {
+      "nct_id": "NCT00081523",
+      "answerable": true,
+      "question": "Does NCT00081523 study individuals with sickle cell disease?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 174.67,
+      "answer": "[NCT00081523 | eligibility #2] and [NCT00081523 | arms_interventions #1] indicate that the study includes individuals with known or suspected sickle cell disease."
+    },
+    {
+      "nct_id": "NCT00221897",
+      "answerable": true,
+      "question": "Does NCT00221897 enroll healthy individuals with or without myopia?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 198.48,
+      "answer": "[NCT00221897 | arms_interventions #1] and [NCT00221897 | eligibility #2] indicate that NCT00221897 enrolls healthy individuals with or without myopia."
+    },
+    {
+      "nct_id": "NCT00286637",
+      "answerable": true,
+      "question": "What examination is performed at every visit in NCT00286637?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 196.59,
+      "answer": "[NCT00286637 | arms_interventions #1] and [NCT00286637 | arms_interventions #2] state that subjects will undergo a comprehensive ocular examination at every visit."
+    },
+    {
+      "nct_id": "NCT00341237",
+      "answerable": true,
+      "question": "How are specimens screened or coded in NCT00341237?",
+      "hit": false,
+      "abstained": true,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 181.3,
+      "answer": "Not found in the available sources."
+    },
+    {
+      "nct_id": "NCT00451022",
+      "answerable": true,
+      "question": "Which prior study participants are eligible for Cohort 1 in NCT00451022?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 187.21,
+      "answer": "Cohort 1 in NCT00451022 is eligible for subjects who previously participated in gene transfer or other immunotherapy studies at the NCI or extramural sites receiving therapeutic agents as part of a mu"
+    },
+    {
+      "nct_id": "NCT00477100",
+      "answerable": true,
+      "question": "What type of data collection is done in NCT00477100?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 200.3,
+      "answer": "The clinical trial NCT00477100 involves the collection of medical data and biospecimens, including blood, tissue, and stool samples. Additionally, patients participate in questionnaires and interviews"
+    },
+    {
+      "nct_id": "NCT00576069",
+      "answerable": true,
+      "question": "What asthma therapy are participants treated with in NCT00576069?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 174.39,
+      "answer": "Participants in NCT00576069 are treated with various asthma therapies, including:\n- Fluticasone/salmeterol [NCT00576069 | arms_interventions #3]\n- Budesonide/formoterol [NCT00576069 | arms_interventio"
+    },
+    {
+      "nct_id": "NCT00595491",
+      "answerable": true,
+      "question": "Which adult groups are included in the experimental arm of NCT00595491?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 186.36,
+      "answer": "The experimental arm of NCT00595491 includes adults who are allergic asthmatics, allergic nonasthmatics, or healthy controls [NCT00595491 | arms_interventions #1]."
+    },
+    {
+      "nct_id": "NCT00722228",
+      "answerable": true,
+      "question": "What vaccine schedule is described in NCT00722228?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 1085.04,
+      "answer": "The vaccine schedule described in NCT00722228 involves 5 vaccine doses, injected subcutaneously at 3-week intervals [NCT00722228 | arms_interventions #1]."
+    },
+    {
+      "nct_id": "NCT00823654",
+      "answerable": true,
+      "question": "Which women are enrolled in NCT00823654?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 195.67,
+      "answer": "The women enrolled in NCT00823654 are female participants who are premenopausal [NCT00823654 | inclusion #3]. Not found in the available sources."
+    },
+    {
+      "nct_id": "NCT00837122",
+      "answerable": true,
+      "question": "Who serves as the control subjects in NCT00837122?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 175.37,
+      "answer": "Control subjects in NCT00837122 are nondiabetics ethnically matched to patients [NCT00837122 | arms_interventions #1]."
+    },
+    {
+      "nct_id": "NCT00001406",
+      "answerable": true,
+      "question": "Are volunteers with elevated eosinophil counts eligible for NCT00001406?",
+      "hit": true,
+      "abstained": false,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 1202.48,
+      "answer": "Yes, volunteers with elevated eosinophil counts are eligible for NCT00001406 [NCT00001406 | arms_interventions #1]. The eligibility criteria specify that inclusion is for individuals with eosinophilia"
+    },
+    {
+      "nct_id": "NCT00005095",
+      "answerable": true,
+      "question": "Does NCT00005095 restrict participation by sex or age?",
+      "hit": false,
+      "abstained": true,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 210.06,
+      "answer": "Not found in the available sources."
+    },
+    {
+      "question": "What is the exact financial compensation paid per clinic visit in NCT00001406?",
+      "answerable": false,
+      "abstained": true,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 202.84,
+      "answer": "Not found in the available sources."
+    },
+    {
+      "question": "Which recruiting pediatric malaria vaccine trials are open in Kenya?",
+      "answerable": false,
+      "abstained": true,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 188.98,
+      "answer": "Not found in the available sources."
+    },
+    {
+      "question": "What was the final stock price of Pfizer on December 1st 2026?",
+      "answerable": false,
+      "abstained": true,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 179.65,
+      "answer": "Not found in the available sources."
+    },
+    {
+      "question": "What parking validation policy does the Boston hospital provide to volunteers?",
+      "answerable": false,
+      "abstained": true,
+      "model": "ollama/qwen2.5:7b",
+      "retrieval_ms": 185.0,
+      "answer": "Not found in the available sources."
+    }
+  ]
+}

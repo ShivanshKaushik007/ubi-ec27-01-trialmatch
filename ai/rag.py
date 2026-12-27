@@ -124,7 +124,7 @@ def answer_question(
 ) -> dict[str, Any]:
     """Run metadata-filtered retrieval + grounded LLM generation with explicit citations."""
     started = time.perf_counter()
-    k = top_k if top_k is not None else int(os.getenv("RAG_TOP_K", "6"))
+    k = top_k if top_k is not None else int(os.getenv("RAG_TOP_K", "10"))
     threshold = (
         min_similarity
         if min_similarity is not None
@@ -180,7 +180,11 @@ def answer_question(
         )
         model_used = "extractive-fallback"
 
-    abstained = "not found in the available sources" in answer_text.lower()
+    ans_low = answer_text.strip().lower()
+    has_nct_cite = "[nct" in ans_low
+    abstained = ans_low.startswith("not found in the available sources") or (
+        "not found in the available sources" in ans_low and not has_nct_cite
+    )
     citations = (
         []
         if abstained
