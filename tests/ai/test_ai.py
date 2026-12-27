@@ -175,6 +175,69 @@ def test_hybrid_rule_eval_and_missing_lab_flag() -> None:
     assert lab_res["missing_lab"] == "Blood eosinophils (cells/uL)"
 
 
+def test_parse_numeric_bound_alternation_and_markdown_escape() -> None:
+    trial = SimpleNamespace(nct_id="NCT05812807", primary_condition="Breast Cancer")
+    patient_ok = SimpleNamespace(
+        age=43,
+        sex="FEMALE",
+        diagnoses=["Breast Cancer"],
+        current_medications=["Letrozole"],
+        lab_flags={"anc_cells_ul": 3500, "bmi": 28.0},
+    )
+    anc_ok = compare_profile_to_criterion(
+        patient_ok,
+        {
+            "criterion_index": 25,
+            "criterion_type": "inclusion",
+            "criterion_text": r"Absolute neutrophil count (ANC) \>= 1,000/mm\^3",
+        },
+        trial,
+    )
+    assert anc_ok["status"] == "met"
+    assert "min=1000.0" in anc_ok["rationale"]
+
+    patient_low_anc = SimpleNamespace(
+        age=43,
+        sex="FEMALE",
+        diagnoses=["Breast Cancer"],
+        current_medications=["Letrozole"],
+        lab_flags={"anc_cells_ul": 500},
+    )
+    anc_low = compare_profile_to_criterion(
+        patient_low_anc,
+        {
+            "criterion_index": 25,
+            "criterion_type": "inclusion",
+            "criterion_text": r"Absolute neutrophil count (ANC) \>= 1,000/mm\^3",
+        },
+        trial,
+    )
+    assert anc_low["status"] == "not_met"
+
+    bmi_between = compare_profile_to_criterion(
+        patient_ok,
+        {
+            "criterion_index": 4,
+            "criterion_type": "inclusion",
+            "criterion_text": "BMI between 20 and 35 kg/m2",
+        },
+        trial,
+    )
+    assert bmi_between["status"] == "met"
+    assert "min=20.0, max=35.0" in bmi_between["rationale"]
+
+    bmi_gt_escaped = compare_profile_to_criterion(
+        patient_ok,
+        {
+            "criterion_index": 5,
+            "criterion_type": "inclusion",
+            "criterion_text": r"BMI \>23 Kg/m2",
+        },
+        trial,
+    )
+    assert bmi_gt_escaped["status"] == "unknown"
+
+
 def test_agent_produces_trace_citations_and_pending_referral() -> None:
     engine = create_engine(
         "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
