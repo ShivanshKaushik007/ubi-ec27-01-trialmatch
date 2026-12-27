@@ -67,7 +67,11 @@ def retrieve_chunks(
         )
 
     if dialect == "postgresql":
-        distance_expr = CriteriaChunk.embedding.cosine_distance(query_vec)
+        from pgvector.sqlalchemy import Vector
+        from sqlalchemy import cast
+
+        dim = int(os.getenv("EMBEDDING_DIM", "384"))
+        distance_expr = cast(CriteriaChunk.embedding, Vector(dim)).cosine_distance(query_vec)
         rows = db.execute(
             select(CriteriaChunk, (1.0 - distance_expr).label("similarity"))
             .where(*stmt._where_criteria)

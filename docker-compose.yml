@@ -40,6 +40,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - pipeline_data:/data/trialmatch
+      - hf_cache:/root/.cache/huggingface
 
   # 3) React (Vite) Frontend served by Nginx
   frontend:
@@ -71,9 +72,11 @@ services:
         condition: service_healthy
     volumes:
       - pipeline_data:/data/trialmatch
+      - hf_cache:/root/.cache/huggingface
     profiles:
       - tools
 
 volumes:
   pgdata:
   pipeline_data:
+  hf_cache:
