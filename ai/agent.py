@@ -105,23 +105,25 @@ def _check_limits(state: AgentState) -> None:
 def _parse_numeric_bound(text: str, lab_regex: str) -> tuple[float | None, float | None]:
     """Extract simple numeric range/threshold bounds from a criterion bullet."""
     low = text.lower()
+    lab_group = rf"(?:{lab_regex})"
+    num_pat = r"(\d+(?:,\d{3})*(?:\.\d+)?)"
     # Pattern: "between X and Y"
     between = re.search(
-        rf"{lab_regex}[^.\n]{{0,35}}?between\s+(\d+(?:\.\d+)?)\s*%?\s*(?:and|to|-)\s*(\d+(?:\.\d+)?)",
+        rf"{lab_group}[^.\n]{{0,35}}?between\s+{num_pat}\s*%?\s*(?:and|to|-)\s*{num_pat}",
         low,
     )
     if between:
-        return float(between.group(1)), float(between.group(2))
+        return float(between.group(1).replace(",", "")), float(between.group(2).replace(",", ""))
 
-    # Pattern: ">= X" or "at least X"
-    gte = re.search(rf"{lab_regex}[^.\n]{{0,30}}?(?:>=|≥|at\s+least)\s*(\d+(?:\.\d+)?)", low)
+    # Pattern: ">= X" or "at least X" (allow Markdown-escaped "\>=")
+    gte = re.search(rf"{lab_group}[^.\n]{{0,30}}?(?:\\?>=|≥|at\s+least)\s*{num_pat}", low)
     if gte:
-        return float(gte.group(1)), None
+        return float(gte.group(1).replace(",", "")), None
 
-    # Pattern: "<= X" or "< X"
-    lte = re.search(rf"{lab_regex}[^.\n]{{0,30}}?(?:<=|≤|<|less\s+than)\s*(\d+(?:\.\d+)?)", low)
+    # Pattern: "<= X" or "< X" (allow Markdown-escaped "\<=", "=\<", "\<")
+    lte = re.search(rf"{lab_group}[^.\n]{{0,30}}?(?:\\?<=|=\\?<|≤|\\?<|less\s+than)\s*{num_pat}", low)
     if lte:
-        return None, float(lte.group(1))
+        return None, float(lte.group(1).replace(",", ""))
 
     return None, None
 
