@@ -98,6 +98,12 @@ def create_app() -> FastAPI:
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
         logger.exception("unhandled_exception", extra={"extra_fields": {"path": request.url.path}})
+        headers: dict[str, str] = {}
+        origin = request.headers.get("origin")
+        if origin and origin in settings.cors_origin_list:
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Access-Control-Allow-Credentials"] = "true"
+            headers["Vary"] = "Origin"
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={
@@ -106,6 +112,7 @@ def create_app() -> FastAPI:
                 "request_id": request_id_var.get(),
                 "details": None,
             },
+            headers=headers,
         )
 
     # Register domain routers
