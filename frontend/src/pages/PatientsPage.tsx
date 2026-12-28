@@ -1,45 +1,73 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Search, Trash2, Edit2 } from "lucide-react";
-import { apiRequest, buildQuery } from "../api/client";
-import type { PaginatedMeta, Patient } from "../types/api";
-import { EmptyState, ErrorState, LoadingState } from "../components/States";
+import { toast } from "sonner";
+import { Edit2, Plus, Search, Trash2, Users } from "lucide-react";
+import { apiRequest, buildQuery } from "@/api/client";
+import type { PaginatedMeta, Patient } from "@/types/api";
+import { computeLabReadiness, formatLabChip } from "@/lib/labs";
+import { cn } from "@/lib/cn";
+import { EmptyState, ErrorState, LoadingState } from "@/components/States";
+import { StaggerReveal } from "@/components/motion/StaggerReveal";
+import { AnimatedTabs } from "@/components/ui/AnimatedTabs";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { Input } from "@/components/ui/Input";
+import { PaginationBar } from "@/components/ui/PaginationBar";
+import type { StatefulButtonState } from "@/components/ui/StatefulButton";
+import { PatientFormDrawer } from "@/components/patients/PatientFormDrawer";
+import { PatientInspectorDrawer } from "@/components/patients/PatientInspectorDrawer";
 
 interface PatientListResp {
   items: Patient[];
   meta: PaginatedMeta;
 }
 
-const emptyForm = {
-  display_name: "",
-  age: "45",
-  sex: "FEMALE" as "MALE" | "FEMALE" | "OTHER",
-  diagnoses: "Asthma",
-  current_medications: "Albuterol inhaler",
-  city: "Lucknow",
-  country: "India",
-  latitude: "26.8467",
-  longitude: "80.9462",
-  lab_flags: '{\n  "fev1_pct_predicted": 68,\n  "smoker_status": "never"\n}',
-};
+const PAGE_SIZE = 20;
+
+const DIAGNOSIS_TABS = [
+  { value: "", label: "All Conditions" },
+  { value: "Asthma", label: "Asthma" },
+  { value: "Type 2 Diabetes", label: "Type 2 Diabetes" },
+  { value: "Breast Cancer", label: "Breast Cancer" },
+  { value: "Hypertension", label: "Hypertension" },
+];
 
 export const PatientsPage: React.FC = () => {
   const navigate = useNavigate();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [meta, setMeta] = useState<PaginatedMeta | null>(null);
-  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [diagnosis, setDiagnosis] = useState("");
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
   const [formOpen, setFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [form, setForm] = useState(emptyForm);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [editingPatient, setEditingPatient] = useState<Patient | null>(null);
+  const [inspectingPatient, setInspectingPatient] = useState<Patient | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Patient | null>(null);
+  const [deleteState, setDeleteState] = useState<StatefulButtonState>("idle");
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   const loadPatients = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const qs = buildQuery({ search, page: 1, page_size: 50 });
+      const qs = buildQuery({
+        search: debouncedSearch || undefined,
+        diagnosis: diagnosis || undefined,
+        page,
+        page_size: PAGE_SIZE,
+      });
       const resp = await apiRequest<PatientListResp>(`/patients${qs}`);
       setPatients(resp.items);
       setMeta(resp.meta);
@@ -48,300 +76,292 @@ export const PatientsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [search]);
+  }, [debouncedSearch, diagnosis, page]);
 
   useEffect(() => {
     void loadPatients();
   }, [loadPatients]);
 
   const openCreate = () => {
-    setEditingId(null);
-    setForm(emptyForm);
-    setSaveError(null);
+    setEditingPatient(null);
     setFormOpen(true);
   };
 
   const openEdit = (p: Patient) => {
-    setEditingId(p.id);
-    setForm({
-      display_name: p.display_name,
-      age: String(p.age),
-      sex: p.sex,
-      diagnoses: p.diagnoses.join(", "),
-      current_medications: p.current_medications.join(", "),
-      city: p.city || "",
-      country: p.country,
-      latitude: p.latitude !== null && p.latitude !== undefined ? String(p.latitude) : "",
-      longitude: p.longitude !== null && p.longitude !== undefined ? String(p.longitude) : "",
-      lab_flags: JSON.stringify(p.lab_flags || {}, null, 2),
-    });
-    setSaveError(null);
+    setEditingPatient(p);
     setFormOpen(true);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaveError(null);
-    let parsedLabs: Record<string, unknown> = {};
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteState("loading");
     try {
-      parsedLabs = JSON.parse(form.lab_flags || "{}");
-    } catch {
-      setSaveError("Lab flags must be valid JSON (e.g. {\"hba1c_pct\": 8.2}).");
-      return;
-    }
-
-    const payload = {
-      display_name: form.display_name.trim(),
-      age: Number(form.age),
-      sex: form.sex,
-      diagnoses: form.diagnoses.split(",").map((s) => s.trim()).filter(Boolean),
-      current_medications: form.current_medications.split(",").map((s) => s.trim()).filter(Boolean),
-      city: form.city.trim() || null,
-      country: form.country.trim(),
-      latitude: form.latitude ? Number(form.latitude) : null,
-      longitude: form.longitude ? Number(form.longitude) : null,
-      lab_flags: parsedLabs,
-      is_synthetic: true,
-    };
-
-    try {
-      if (editingId) {
-        await apiRequest(`/patients/${editingId}`, { method: "PATCH", body: JSON.stringify(payload) });
-      } else {
-        await apiRequest("/patients", { method: "POST", body: JSON.stringify(payload) });
-      }
-      setFormOpen(false);
+      await apiRequest(`/patients/${deleteTarget.id}`, { method: "DELETE" });
+      toast.success(`Deleted synthetic profile "${deleteTarget.display_name}".`);
+      setDeleteTarget(null);
+      setDeleteState("idle");
       await loadPatients();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Failed to save patient.");
-    }
-  };
-
-  const handleDelete = async (id: number) => {
-    if (!window.confirm("Delete this synthetic patient profile?")) return;
-    try {
-      await apiRequest(`/patients/${id}`, { method: "DELETE" });
-      await loadPatients();
-    } catch (err) {
+      setDeleteState("idle");
       setError(err instanceof Error ? err.message : "Delete failed.");
     }
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col justify-between gap-4 border-b border-rule-soft pb-5 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Synthetic Patient Workspace</h1>
-          <p className="text-sm text-slate-500">
-            Manage de-identified synthetic profiles only ({meta?.total ?? 0} total).
+          <p className="eyebrow text-[10px] text-ink-3">Synthetic Profiles Only</p>
+          <h1 className="mt-1 font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink">
+            Patient Workspace
+          </h1>
+          <p className="mt-1 text-[13px] text-ink-2">
+            Manage de-identified synthetic profiles and lab flags (
+            <span className="font-data font-medium text-ink">
+              {meta?.total ?? 0}
+            </span>{" "}
+            matching). Click any row to inspect medications, runs, and referrals.
           </p>
         </div>
-        <button
-          onClick={openCreate}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
-        >
+        <Button variant="primary" onClick={openCreate}>
           <Plus className="h-4 w-4" />
           New Synthetic Patient
-        </button>
+        </Button>
       </div>
 
-      {/* Search Bar */}
-      <div className="relative max-w-md">
-        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search name, code, or country..."
-          className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-teal-600 focus:outline-none"
+      {/* Search + Diagnosis filter chips */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative w-full lg:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
+          <Input
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search name, SYN-PT code, or country…"
+            className="pl-9"
+            aria-label="Search synthetic patients"
+          />
+        </div>
+        <AnimatedTabs
+          layoutId="patients-diagnosis-filter"
+          value={diagnosis}
+          onChange={(next) => {
+            setDiagnosis(next);
+            setPage(1);
+          }}
+          tabs={DIAGNOSIS_TABS}
+          className="overflow-x-auto"
         />
       </div>
 
-      {/* Create/Edit Drawer Form */}
-      {formOpen && (
-        <form
-          onSubmit={handleSave}
-          className="rounded-xl border border-teal-200 bg-white p-4 shadow-sm sm:p-5"
-        >
-          <h2 className="mb-4 text-base font-semibold text-slate-900">
-            {editingId ? "Edit Synthetic Patient" : "Create Synthetic Patient"}
-          </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <input
-              required
-              placeholder="Display name"
-              value={form.display_name}
-              onChange={(e) => setForm({ ...form, display_name: e.target.value })}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              required
-              type="number"
-              min={0}
-              max={120}
-              placeholder="Age"
-              value={form.age}
-              onChange={(e) => setForm({ ...form, age: e.target.value })}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <select
-              value={form.sex}
-              onChange={(e) => setForm({ ...form, sex: e.target.value as "MALE" | "FEMALE" | "OTHER" })}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              <option value="FEMALE">FEMALE</option>
-              <option value="MALE">MALE</option>
-              <option value="OTHER">OTHER</option>
-            </select>
-            <input
-              placeholder="Diagnoses (comma-separated)"
-              value={form.diagnoses}
-              onChange={(e) => setForm({ ...form, diagnoses: e.target.value })}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              placeholder="Medications (comma-separated)"
-              value={form.current_medications}
-              onChange={(e) => setForm({ ...form, current_medications: e.target.value })}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              placeholder="City"
-              value={form.city}
-              onChange={(e) => setForm({ ...form, city: e.target.value })}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              required
-              placeholder="Country"
-              value={form.country}
-              onChange={(e) => setForm({ ...form, country: e.target.value })}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              placeholder="Latitude (optional)"
-              value={form.latitude}
-              onChange={(e) => setForm({ ...form, latitude: e.target.value })}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              placeholder="Longitude (optional)"
-              value={form.longitude}
-              onChange={(e) => setForm({ ...form, longitude: e.target.value })}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="mt-3">
-            <label className="mb-1 block text-xs font-medium text-slate-600">Lab Flags (JSON)</label>
-            <textarea
-              rows={3}
-              value={form.lab_flags}
-              onChange={(e) => setForm({ ...form, lab_flags: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
-            />
-          </div>
-          {saveError && <p className="mt-2 text-xs text-rose-600">{saveError}</p>}
-          <div className="mt-4 flex gap-2">
-            <button
-              type="submit"
-              className="rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
-            >
-              Save Profile
-            </button>
-            <button
-              type="button"
-              onClick={() => setFormOpen(false)}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* List */}
+      {/* Table */}
       {loading ? (
-        <LoadingState label="Loading synthetic patient profiles..." />
+        <LoadingState variant="table" label="Loading synthetic patient profiles…" />
       ) : error ? (
         <ErrorState message={error} onRetry={loadPatients} />
       ) : patients.length === 0 ? (
         <EmptyState
+          icon={<Users className="h-5 w-5" />}
           title="No synthetic patients found"
-          subtitle="Create a new synthetic profile or run `python -m backend.app.seed`."
+          subtitle="Try clearing your search or condition filter, or create a new synthetic profile."
+          action={
+            <Button variant="primary" size="sm" onClick={openCreate}>
+              <Plus className="h-3.5 w-3.5" />
+              Create Synthetic Patient
+            </Button>
+          }
         />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead>
-              <tr className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
-                <th className="px-4 py-3">Profile</th>
-                <th className="px-4 py-3">Age / Sex</th>
-                <th className="px-4 py-3">Diagnoses</th>
-                <th className="px-4 py-3">Location</th>
-                <th className="px-4 py-3">Labs</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {patients.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-slate-900">{p.display_name}</p>
-                    <span className="inline-block rounded bg-teal-50 px-1.5 py-0.5 font-mono text-[10px] text-teal-700">
-                      {p.external_code} · SYNTHETIC
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-700">
-                    {p.age} yrs · {p.sex}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-1">
-                      {p.diagnoses.map((d) => (
-                        <span
-                          key={d}
-                          className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700"
-                        >
-                          {d}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600">
-                    {p.city ? `${p.city}, ` : ""}
-                    {p.country}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-[11px] text-slate-600">
-                    {Object.keys(p.lab_flags || {}).length} flags
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        onClick={() => navigate(`/trials?patient_id=${p.id}`)}
-                        className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100"
-                      >
-                        Match Trials
-                      </button>
-                      <button
-                        onClick={() => openEdit(p)}
-                        className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
-                        title="Edit"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(p.id)}
-                        className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
-                        title="Delete"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </td>
+        <div className="space-y-3">
+          <StaggerReveal
+            triggerKey={`${page}-${diagnosis}-${debouncedSearch}`}
+            selector="[data-patient-row]"
+            stepMs={18}
+            maxAnimated={12}
+            className="overflow-x-auto rounded-xl border border-rule bg-surface shadow-hairline"
+          >
+            <table className="min-w-full divide-y divide-rule-soft text-[13px]">
+              <thead>
+                <tr className="bg-well/70 text-left">
+                  <th className="eyebrow px-4 py-3 text-ink-3">Profile</th>
+                  <th className="eyebrow px-3 py-3 text-ink-3">Age / Sex</th>
+                  <th className="eyebrow px-3 py-3 text-ink-3">Diagnoses</th>
+                  <th className="eyebrow px-3 py-3 text-ink-3">Key Labs</th>
+                  <th className="eyebrow px-3 py-3 text-ink-3">Readiness</th>
+                  <th className="eyebrow px-3 py-3 text-ink-3">Location</th>
+                  <th className="eyebrow px-4 py-3 text-right text-ink-3">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-rule-soft">
+                {patients.map((p) => {
+                  const labEntries = Object.entries(p.lab_flags || {}).filter(
+                    ([, v]) => v !== null && v !== undefined && String(v).trim() !== ""
+                  );
+                  const previewLabs = labEntries.slice(0, 2);
+                  const extraLabs = Math.max(0, labEntries.length - previewLabs.length);
+                  const readiness = computeLabReadiness(p.lab_flags);
+
+                  return (
+                    <tr
+                      key={p.id}
+                      data-patient-row
+                      onClick={() => setInspectingPatient(p)}
+                      className="cursor-pointer transition-colors hover:bg-well/45"
+                    >
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-ink">{p.display_name}</p>
+                        <span className="font-data mt-0.5 inline-flex items-center gap-1 rounded border border-clinical/15 bg-clinical-soft px-1.5 py-0.5 text-[10px] text-clinical">
+                          {p.external_code} · SYNTHETIC
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 font-data text-xs text-ink-2">
+                        {p.age}y · {p.sex}
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="flex flex-wrap gap-1">
+                          {p.diagnoses.map((d) => (
+                            <Badge key={d} variant="neutral">
+                              {d}
+                            </Badge>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3">
+                        {previewLabs.length === 0 ? (
+                          <span className="text-xs text-caution">No labs recorded</span>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {previewLabs.map(([k, v]) => (
+                              <span
+                                key={k}
+                                className="font-data rounded border border-rule-soft bg-well/70 px-1.5 py-0.5 text-[10px] text-ink-2"
+                              >
+                                {formatLabChip(k, v)}
+                              </span>
+                            ))}
+                            {extraLabs > 0 && (
+                              <span className="font-data text-[10px] text-ink-3">
+                                +{extraLabs}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3">
+                        <div className="flex items-center gap-2">
+                          <div className="flex gap-0.5" aria-hidden="true">
+                            {[1, 2, 3, 4].map((seg) => (
+                              <span
+                                key={seg}
+                                className={cn(
+                                  "h-1.5 w-3 rounded-sm",
+                                  seg <= readiness.level
+                                    ? readiness.level >= 3
+                                      ? "bg-clinical"
+                                      : "bg-caution"
+                                    : "bg-well"
+                                )}
+                              />
+                            ))}
+                          </div>
+                          <span className="font-data text-[10px] text-ink-3">
+                            {readiness.label}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-xs text-ink-2">
+                        {p.city ? `${p.city}, ` : ""}
+                        {p.country}
+                      </td>
+                      <td
+                        className="whitespace-nowrap px-4 py-3 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => navigate(`/trials?patient_id=${p.id}`)}
+                            className="border-clinical/20 bg-clinical-soft/70 text-clinical hover:bg-clinical-soft"
+                          >
+                            Match Trials
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => openEdit(p)}
+                            title="Edit profile"
+                            aria-label={`Edit ${p.display_name}`}
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              setDeleteState("idle");
+                              setDeleteTarget(p);
+                            }}
+                            title="Delete profile"
+                            aria-label={`Delete ${p.display_name}`}
+                            className="text-critical hover:bg-critical-soft hover:text-critical"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </StaggerReveal>
+
+          {meta && (
+            <PaginationBar
+              page={meta.page}
+              totalPages={meta.total_pages}
+              totalItems={meta.total}
+              pageSize={meta.page_size}
+              onPageChange={setPage}
+              itemLabel="synthetic profiles"
+            />
+          )}
         </div>
       )}
+
+      <PatientFormDrawer
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        patient={editingPatient}
+        onSaved={() => void loadPatients()}
+      />
+
+      <PatientInspectorDrawer
+        patient={inspectingPatient}
+        onClose={() => setInspectingPatient(null)}
+        onEdit={openEdit}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="Delete synthetic profile?"
+        description={
+          deleteTarget ? (
+            <>
+              Permanently remove <strong>{deleteTarget.display_name}</strong> (
+              <span className="font-data">{deleteTarget.external_code}</span>) from
+              the synthetic workspace. This action cannot be undone.
+            </>
+          ) : null
+        }
+        confirmLabel="Delete Profile"
+        state={deleteState}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 };
