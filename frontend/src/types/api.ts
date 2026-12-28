@@ -85,14 +85,18 @@ export interface TrialDetail {
   min_age_years?: number | null;
   max_age_years?: number | null;
   sex: string;
+  healthy_volunteers?: boolean;
   enrollment_count?: number | null;
   last_update_post_date?: string | null;
+  ingestion_date?: string;
   sites: {
     id: number;
+    site_index?: number;
     facility: string;
     city?: string | null;
     state?: string | null;
     country: string;
+    site_status?: string;
     latitude?: number | null;
     longitude?: number | null;
   }[];
@@ -116,7 +120,7 @@ export interface CriterionEvaluation {
   criterion_type: string;
   criterion_text: string;
   status: "met" | "not_met" | "unknown";
-  evaluation_method: string;
+  evaluation_method: "rule" | "llm" | "rule+llm" | string;
   rationale: string;
   missing_lab?: string | null;
   citation: string;
@@ -135,12 +139,14 @@ export interface ScreeningRun {
   id: number;
   patient_id: number;
   nct_id: string;
+  requested_by?: number | null;
   recommendation: string;
   fit_score?: number | null;
   criteria_evaluation: CriterionEvaluation[];
   tool_trace: ToolTraceEntry[];
   citations: { nct_id: string; citation?: string; snippet?: string }[];
   status: string;
+  error_message?: string | null;
   duration_ms?: number | null;
   draft_referral_id?: number | null;
   created_at: string;
@@ -177,12 +183,22 @@ export interface Referral {
 
 export interface AuditLogEntry {
   id: number;
+  entity_type?: string;
+  entity_id?: number;
   action: string;
   old_status?: string | null;
   new_status?: string | null;
+  actor_user_id?: number | null;
   actor_email: string;
   notes?: string | null;
   created_at: string;
+}
+
+export interface HealthStatus {
+  status: string;
+  database: string;
+  app_name: string;
+  environment: string;
 }
 
 export interface DQCheck {
