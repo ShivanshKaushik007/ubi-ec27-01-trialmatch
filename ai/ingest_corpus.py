@@ -11,6 +11,7 @@ import argparse
 import logging
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ai.chunking import build_chunks_for_trial
@@ -19,6 +20,93 @@ from backend.app.core.database import SessionLocal
 from backend.app.models.entities import CriteriaChunk, Trial
 
 logger = logging.getLogger(__name__)
+
+
+def _chunks_for_trial_entity(trial: Trial) -> list[dict]:
+    bullets = [
+        {
+            "criterion_type": c.criterion_type,
+            "criterion_index": c.criterion_index,
+            "criterion_text": c.criterion_text,
+        }
+        for c in sorted(trial.criteria, key=lambda x: x.criterion_index)
+    ]
+    return build_chunks_for_trial(
+        nct_id=trial.nct_id,
+        primary_condition=trial.primary_condition,
+        primary_phase=trial.primary_phase,
+        min_age_years=trial.min_age_years,
+        max_age_years=trial.max_age_years,
+        sex=trial.sex,
+        brief_summary=trial.brief_summary,
+        arms_interventions_text=trial.arms_interventions_text,
+        criteria_bullets=bullets,
+    )
+
+
+def ingest_single_trial(
+    db: Session,
+    *,
+    nct_id: str,
+    embed_fn=embed_texts,
+) -> int:
+    """Idempotently chunk and embed a single trial if it exists in `trials`."""
+    clean_nct = nct_id.strip().upper()
+    trial = db.execute(
+        select(Trial).options(selectinload(Trial.criteria)).where(Trial.nct_id == clean_nct)
+    ).scalar_one_or_none()
+    if trial is None:
+        return 0
+
+    chunks = _chunks_for_trial_entity(trial)
+    if not chunks:
+        return 0
+
+    existing_map = {
+        (row.section, row.chunk_index): row
+        for row in db.execute(
+            select(CriteriaChunk).where(CriteriaChunk.nct_id == clean_nct)
+        ).scalars()
+    }
+    pending: list[dict] = []
+    for ch in chunks:
+        key = (ch["section"], ch["chunk_index"])
+        existing = existing_map.get(key)
+        if existing is not None and existing.content_hash == ch["content_hash"]:
+            continue
+        pending.append({**ch, "_existing": existing})
+
+    if not pending:
+        return 0
+
+    vectors = embed_fn([item["chunk_text"] for item in pending])
+    upserted = 0
+    for item, vec in zip(pending, vectors, strict=True):
+        existing = item.pop("_existing")
+        if existing is not None:
+            for field in [
+                "criterion_type",
+                "primary_condition",
+                "primary_phase",
+                "min_age_years",
+                "max_age_years",
+                "sex",
+                "chunk_text",
+                "content_hash",
+            ]:
+                setattr(existing, field, item[field])
+            existing.embedding = vec
+        else:
+            db.add(CriteriaChunk(**item, embedding=vec))
+        upserted += 1
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        logger.debug("Concurrent chunk insert detected for %s; using existing rows.", clean_nct)
+        return 0
+    return upserted
 
 
 def ingest_trial_corpus(
@@ -38,25 +126,7 @@ def ingest_trial_corpus(
     skipped = 0
 
     for trial in trials:
-        bullets = [
-            {
-                "criterion_type": c.criterion_type,
-                "criterion_index": c.criterion_index,
-                "criterion_text": c.criterion_text,
-            }
-            for c in sorted(trial.criteria, key=lambda x: x.criterion_index)
-        ]
-        chunks = build_chunks_for_trial(
-            nct_id=trial.nct_id,
-            primary_condition=trial.primary_condition,
-            primary_phase=trial.primary_phase,
-            min_age_years=trial.min_age_years,
-            max_age_years=trial.max_age_years,
-            sex=trial.sex,
-            brief_summary=trial.brief_summary,
-            arms_interventions_text=trial.arms_interventions_text,
-            criteria_bullets=bullets,
-        )
+        chunks = _chunks_for_trial_entity(trial)
 
         # Load existing chunks for this trial once for idempotent hash diffing
         existing_map = {
@@ -73,6 +143,9 @@ def ingest_trial_corpus(
                 skipped += 1
                 continue
             pending_chunks.append({**ch, "_existing": existing})
+
+    # Length-sort before batching to minimize transformer padding overhead on CPU
+    pending_chunks.sort(key=lambda item: len(item["chunk_text"]))
 
     upserted = 0
     for start in range(0, len(pending_chunks), batch_size):
