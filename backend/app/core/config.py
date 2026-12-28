@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     llm_api_base_url: str = ""
 
     # RAG & Agent
-    rag_top_k: int = 6
+    rag_top_k: int = 10
     rag_min_similarity: float = 0.25
     agent_max_steps: int = 8
     agent_timeout_seconds: int = 90

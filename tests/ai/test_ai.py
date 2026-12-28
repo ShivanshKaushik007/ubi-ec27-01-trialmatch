@@ -140,6 +140,101 @@ def test_rag_cites_and_abstains_on_unanswerable() -> None:
         assert unans["citations"] == []
 
 
+def test_rag_lazy_indexes_unembedded_trial_and_filters_headers() -> None:
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Session = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    with Session() as db:
+        db.add(
+            Trial(
+                nct_id="NCT90000002",
+                brief_title="Diabetes Metformin Trial",
+                brief_summary="Evaluates glycemic control in adults with Type 2 Diabetes.",
+                overall_status="RECRUITING",
+                phases="PHASE3",
+                primary_phase="PHASE3",
+                conditions="Type 2 Diabetes",
+                primary_condition="Type 2 Diabetes",
+                minimum_age_raw="18 Years",
+                maximum_age_raw="70 Years",
+                min_age_years=18.0,
+                max_age_years=70.0,
+                sex="FEMALE",
+                enrollment_count=120,
+                ingestion_date="2026-12-26",
+            )
+        )
+        db.add_all(
+            [
+                EligibilityCriterion(
+                    nct_id="NCT90000002",
+                    criterion_type="inclusion",
+                    criterion_index=1,
+                    criterion_text="INCLUSION CRITERIA:",
+                ),
+                EligibilityCriterion(
+                    nct_id="NCT90000002",
+                    criterion_type="exclusion",
+                    criterion_index=3,
+                    criterion_text=".",
+                ),
+                EligibilityCriterion(
+                    nct_id="NCT90000002",
+                    criterion_type="inclusion",
+                    criterion_index=2,
+                    criterion_text="On stable metformin therapy for at least 12 weeks.",
+                ),
+            ]
+        )
+        db.commit()
+
+        captured_prompts: list[str] = []
+
+        def fake_llm(system_prompt: str, user_prompt: str) -> tuple[str, str]:
+            captured_prompts.append(user_prompt)
+            return (
+                "Requires females aged 18 to 70 [NCT90000002 | trial_metadata] "
+                "on metformin [NCT90000002 | inclusion]. Not found in the available sources.",
+                "mock",
+            )
+
+        resp = answer_question(
+            db,
+            question="What age, sex, and metformin criteria apply?",
+            nct_id="NCT90000002",
+            embed_fn=_toy_embed,
+            llm_fn=fake_llm,
+        )
+        assert resp["abstained"] is False
+        assert "not found in the available sources" not in resp["answer"].lower()
+        sections = [c["section"] for c in resp["citations"]]
+        assert "trial_metadata" in sections
+        assert "inclusion" in sections
+        assert "exclusion" not in sections
+        assert sections[-1] == "trial_metadata"
+        assert "Sex eligibility: FEMALE" in captured_prompts[0]
+        assert "INCLUSION CRITERIA:" not in captured_prompts[0]
+
+        # Persisted chunks are now stored in criteria_chunks
+        persisted = db.query(CriteriaChunk).filter_by(nct_id="NCT90000002").count()
+        assert persisted >= 3
+
+        # Empty LLM response safely counts as abstention
+        empty_resp = answer_question(
+            db,
+            question="What age criteria apply?",
+            nct_id="NCT90000002",
+            embed_fn=_toy_embed,
+            llm_fn=lambda system_prompt, user_prompt: ("   ", "mock"),
+        )
+        assert empty_resp["abstained"] is True
+        assert empty_resp["answer"] == ABSTENTION_TEXT
+        assert empty_resp["citations"] == []
+
+
 def test_hybrid_rule_eval_and_missing_lab_flag() -> None:
     trial = SimpleNamespace(nct_id="NCT90000001", primary_condition="Asthma")
     patient = SimpleNamespace(
