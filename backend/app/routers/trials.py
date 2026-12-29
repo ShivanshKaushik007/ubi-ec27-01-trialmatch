@@ -157,6 +157,16 @@ def get_trial_map_sites(
         default=None,
         description="Optional viewport bounds: min_lon,min_lat,max_lon,max_lat",
     ),
+    zoom: int | None = Query(
+        default=None,
+        ge=0,
+        le=18,
+        description="Map zoom level; enables server-side grid clustering below zoom 10 when results exceed limit",
+    ),
+    cluster: bool = Query(
+        default=True,
+        description="Allow server-side clustering when zoomed out and matching sites exceed limit",
+    ),
     limit: int = Query(default=500, ge=1, le=2000),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
@@ -191,13 +201,19 @@ def get_trial_map_sites(
         query=q,
         expand_mesh=expand_mesh,
         bbox=parsed_bbox,
+        zoom=zoom,
+        cluster=cluster,
         limit=limit,
     )
     mesh_expansion = build_mesh_expansion(condition=condition, query=q) if expand_mesh else None
     elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
     response.headers["X-Search-Time-Ms"] = str(elapsed_ms)
     return TrialMapSitesResponse(
+        mode=result["mode"],
+        zoom=result["zoom"],
+        cell_deg=result["cell_deg"],
         items=result["items"],
+        clusters=result["clusters"],
         total_matching_sites=result["total_matching_sites"],
         mappable_sites=result["mappable_sites"],
         missing_coords_count=result["missing_coords_count"],

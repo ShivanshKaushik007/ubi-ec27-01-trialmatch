@@ -510,6 +510,92 @@ def parse_bbox(bbox: str | None) -> tuple[float, float, float, float] | None:
     return min_lon, min_lat, max_lon, max_lat
 
 
+MAP_DETAIL_ZOOM = 10
+
+_CLUSTER_CELL_DEG_BY_ZOOM: dict[int, float] = {
+    0: 20.0,
+    1: 16.0,
+    2: 12.0,
+    3: 8.0,
+    4: 4.0,
+    5: 2.0,
+    6: 1.0,
+    7: 0.5,
+    8: 0.25,
+    9: 0.125,
+}
+
+
+def cluster_cell_deg_for_zoom(zoom: int) -> float:
+    """Return grid cell size in degrees for server-side clustering at `zoom`."""
+    clamped = max(0, min(int(zoom), MAP_DETAIL_ZOOM - 1))
+    return _CLUSTER_CELL_DEG_BY_ZOOM.get(clamped, 0.125)
+
+
+def _aggregate_site_clusters(
+    mappable: list[dict[str, Any]],
+    *,
+    zoom: int,
+    cell_deg: float,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Group mappable sites into deterministic zoom-scaled grid clusters.
+
+    Single-site buckets are emitted directly in `single_items` so isolated sites
+    remain immediately clickable with full popups even at world zoom levels.
+    Guarantee: sum(c["site_count"] for c in clusters) + len(single_items) == len(mappable).
+    """
+    buckets: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    for pt in mappable:
+        row = math.floor(pt["latitude"] / cell_deg)
+        col = math.floor(pt["longitude"] / cell_deg)
+        buckets.setdefault((row, col), []).append(pt)
+
+    clusters: list[dict[str, Any]] = []
+    single_items: list[dict[str, Any]] = []
+
+    for (row, col), pts in buckets.items():
+        if len(pts) == 1:
+            single_items.append(pts[0])
+            continue
+
+        lats = [p["latitude"] for p in pts]
+        lons = [p["longitude"] for p in pts]
+        nct_ids = {p["nct_id"] for p in pts}
+        eligible_n = sum(1 for p in pts if p["protocol_eligible"] is True)
+        ineligible_n = sum(1 for p in pts if p["protocol_eligible"] is False)
+        max_fit = max(p["fit_score"] for p in pts)
+
+        # Pick most frequent "City, Country" (fallback to country) for readable cluster labels
+        loc_counts: dict[str, int] = {}
+        for p in pts:
+            label = ", ".join(x for x in (p["city"], p["country"]) if x) or p["country"]
+            loc_counts[label] = loc_counts.get(label, 0) + 1
+        top_label = max(loc_counts.items(), key=lambda kv: (kv[1], kv[0]))[0]
+
+        clusters.append(
+            {
+                "id": f"z{zoom}:{row}:{col}",
+                "latitude": round(sum(lats) / len(lats), 4),
+                "longitude": round(sum(lons) / len(lons), 4),
+                "site_count": len(pts),
+                "trial_count": len(nct_ids),
+                "max_fit_score": round(float(max_fit), 1),
+                "eligible_count": eligible_n,
+                "ineligible_count": ineligible_n,
+                "sample_location": top_label,
+                "bounds": [
+                    round(min(lons), 4),
+                    round(min(lats), 4),
+                    round(max(lons), 4),
+                    round(max(lats), 4),
+                ],
+            }
+        )
+
+    clusters.sort(key=lambda c: (-c["site_count"], -c["max_fit_score"], c["id"]))
+    return clusters, single_items
+
+
 def get_map_sites(
     db: Session,
     *,
@@ -521,9 +607,11 @@ def get_map_sites(
     query: str | None = None,
     expand_mesh: bool = False,
     bbox: tuple[float, float, float, float] | None = None,
+    zoom: int | None = None,
+    cluster: bool = True,
     limit: int = 500,
 ) -> dict[str, Any]:
-    """Return compact map-ready recruiting trial sites with coordinate coverage stats (FR-S02)."""
+    """Return map-ready sites or zoom-aware server-side clusters covering 100% of matches (FR-S02)."""
     all_hits = _query_and_score_hits(
         db,
         condition=condition,
@@ -573,7 +661,6 @@ def get_map_sites(
         )
 
     mappable_sites = len(mappable)
-    truncated = mappable_sites > limit
     patient_location: dict[str, Any] | None = None
     if patient is not None and _has_valid_coords(patient.latitude, patient.longitude):
         patient_location = {
@@ -583,8 +670,38 @@ def get_map_sites(
             "longitude": float(patient.longitude),
         }
 
+    use_clusters = (
+        cluster
+        and zoom is not None
+        and zoom < MAP_DETAIL_ZOOM
+        and mappable_sites > limit
+    )
+    if use_clusters:
+        cell_deg = cluster_cell_deg_for_zoom(zoom)
+        clusters, single_items = _aggregate_site_clusters(
+            mappable, zoom=zoom, cell_deg=cell_deg
+        )
+        return {
+            "mode": "clusters",
+            "zoom": zoom,
+            "cell_deg": cell_deg,
+            "items": single_items,
+            "clusters": clusters,
+            "total_matching_sites": total_matching_sites,
+            "mappable_sites": mappable_sites,
+            "missing_coords_count": missing_coords_count,
+            "truncated": False,
+            "limit": limit,
+            "patient_location": patient_location,
+        }
+
+    truncated = mappable_sites > limit
     return {
+        "mode": "sites",
+        "zoom": zoom,
+        "cell_deg": None,
         "items": mappable[:limit],
+        "clusters": [],
         "total_matching_sites": total_matching_sites,
         "mappable_sites": mappable_sites,
         "missing_coords_count": missing_coords_count,

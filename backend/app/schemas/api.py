@@ -276,8 +276,28 @@ class TrialMapSitePoint(BaseModel):
     matched_mesh_terms: list[str] = Field(default_factory=list)
 
 
+class TrialMapClusterPoint(BaseModel):
+    id: str
+    latitude: float
+    longitude: float
+    site_count: int
+    trial_count: int
+    max_fit_score: float
+    eligible_count: int = 0
+    ineligible_count: int = 0
+    sample_location: str
+    bounds: list[float] = Field(
+        ...,
+        description="Cluster extent [min_lon, min_lat, max_lon, max_lat] for drilldown zoom.",
+    )
+
+
 class TrialMapSitesResponse(BaseModel):
+    mode: Literal["sites", "clusters"] = "sites"
+    zoom: int | None = None
+    cell_deg: float | None = None
     items: list[TrialMapSitePoint]
+    clusters: list[TrialMapClusterPoint] = Field(default_factory=list)
     total_matching_sites: int
     mappable_sites: int
     missing_coords_count: int
