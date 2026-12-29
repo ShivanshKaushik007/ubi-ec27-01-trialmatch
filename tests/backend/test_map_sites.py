@@ -163,7 +163,7 @@ def map_env():
 
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as tc:
-        yield tc, p_lucknow_id, p_no_coords_id
+        yield tc, TestingSession, p_lucknow_id, p_no_coords_id
 
 
 def _auth_headers(client: TestClient) -> dict[str, str]:
@@ -176,7 +176,7 @@ def _auth_headers(client: TestClient) -> dict[str, str]:
 
 
 def test_map_sites_route_precedence_auth_and_openapi(map_env) -> None:
-    client, _, _ = map_env
+    client, _, _, _ = map_env
 
     # OpenAPI schema documents /trials/map-sites (AC-10)
     paths = client.get("/openapi.json").json()["paths"]
@@ -201,7 +201,7 @@ def test_map_sites_route_precedence_auth_and_openapi(map_env) -> None:
 
 
 def test_map_sites_filters_mesh_patient_and_truncation(map_env) -> None:
-    client, p_lucknow_id, p_no_coords_id = map_env
+    client, _, p_lucknow_id, p_no_coords_id = map_env
     headers = _auth_headers(client)
 
     # MeSH synonym parity with /trials/search
@@ -250,7 +250,7 @@ def test_map_sites_filters_mesh_patient_and_truncation(map_env) -> None:
 
 
 def test_map_sites_bbox_filtering_and_validation(map_env) -> None:
-    client, _, _ = map_env
+    client, _, _, _ = map_env
     headers = _auth_headers(client)
 
     # Bounding box covering India only (excludes Boston, US)
@@ -276,3 +276,69 @@ def test_map_sites_bbox_filtering_and_validation(map_env) -> None:
     ]:
         resp = client.get(f"/trials/map-sites?bbox={bad}", headers=headers)
         assert resp.status_code == 422, f"Expected 422 for bbox={bad}, got {resp.status_code}"
+
+
+def test_map_sites_server_side_clustering(map_env) -> None:
+    client, SessionLocal, p_lucknow_id, _ = map_env
+    # Add a second site in the same 12-degree cell as Lucknow (26.85, 80.95) for NCT91000002 (ineligible for female patient)
+    with SessionLocal() as db:
+        db.add(
+            TrialSite(
+                nct_id="NCT91000002",
+                site_index=2,
+                facility="Kanpur Endocrine Annex",
+                city="Kanpur",
+                country="India",
+                site_status="RECRUITING",
+                latitude=26.4499,
+                longitude=80.3319,
+            )
+        )
+        db.commit()
+
+    headers = _auth_headers(client)
+
+    # At zoom=2 (cell_deg=12.0) with limit=1 (forces clustering since 4 mappable sites > 1):
+    # Lucknow + Kanpur fall in cell (2, 6), while Mumbai (1, 6) and Boston (3, -6) pass through as single pins.
+    clustered = client.get(
+        f"/trials/map-sites?patient_id={p_lucknow_id}&zoom=2&limit=1",
+        headers=headers,
+    )
+    assert clustered.status_code == 200
+    data = clustered.json()
+    assert data["mode"] == "clusters"
+    assert data["zoom"] == 2
+    assert data["cell_deg"] == 12.0
+    assert data["truncated"] is False
+    assert data["mappable_sites"] == 4
+    assert data["missing_coords_count"] == 1
+    # Conservation invariant: 100% of mappable sites accounted for
+    assert sum(c["site_count"] for c in data["clusters"]) + len(data["items"]) == 4
+    assert len(data["clusters"]) == 1
+    c0 = data["clusters"][0]
+    assert c0["site_count"] == 2
+    assert c0["trial_count"] == 2
+    assert c0["eligible_count"] == 1
+    assert c0["ineligible_count"] == 1
+    assert len(c0["bounds"]) == 4
+    assert c0["bounds"][0] <= c0["bounds"][2]
+    assert c0["bounds"][1] <= c0["bounds"][3]
+    assert {i["city"] for i in data["items"]} == {"Boston", "Mumbai"}
+
+    # zoom >= 10 always returns exact pins (`mode='sites'`)
+    detail = client.get(
+        f"/trials/map-sites?patient_id={p_lucknow_id}&zoom=10&limit=1",
+        headers=headers,
+    )
+    assert detail.status_code == 200
+    assert detail.json()["mode"] == "sites"
+    assert detail.json()["clusters"] == []
+    assert detail.json()["truncated"] is True
+
+    # cluster=false overrides clustering even at low zoom
+    raw = client.get("/trials/map-sites?zoom=2&limit=1&cluster=false", headers=headers)
+    assert raw.status_code == 200
+    assert raw.json()["mode"] == "sites"
+    assert raw.json()["clusters"] == []
+    assert raw.json()["truncated"] is True
+
