@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from "react";
+import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest } from "@/api/client";
 import type { Patient } from "@/types/api";
-import { CLINICAL_LAB_FIELDS } from "@/lib/labs";
+import { cn } from "@/lib/cn";
+import { CLINICAL_LAB_FIELDS, isCatalogLabKey } from "@/lib/labs";
 import { AnimatedTabs } from "@/components/ui/AnimatedTabs";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
 import { FieldLabel, Input, Select, Textarea } from "@/components/ui/Input";
@@ -23,6 +26,7 @@ export interface PatientFormDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   patient: Patient | null;
+  highlightLabKey?: string | null;
   onSaved: () => void;
 }
 
@@ -30,6 +34,7 @@ export const PatientFormDrawer: React.FC<PatientFormDrawerProps> = ({
   open,
   onOpenChange,
   patient,
+  highlightLabKey,
   onSaved,
 }) => {
   const [displayName, setDisplayName] = useState("");
@@ -54,7 +59,8 @@ export const PatientFormDrawer: React.FC<PatientFormDrawerProps> = ({
     if (!open) return;
     setSaveError(null);
     setBtnState("idle");
-    setLabMode("structured");
+    const shouldUseJson = Boolean(highlightLabKey && !isCatalogLabKey(highlightLabKey));
+    setLabMode(shouldUseJson ? "json" : "structured");
     if (patient) {
       setDisplayName(patient.display_name);
       setAge(String(patient.age));
@@ -90,7 +96,21 @@ export const PatientFormDrawer: React.FC<PatientFormDrawerProps> = ({
       setLabsObj(defaults);
       setRawJson(JSON.stringify(defaults, null, 2));
     }
-  }, [open, patient]);
+  }, [open, patient, highlightLabKey]);
+
+  useEffect(() => {
+    if (!open || !highlightLabKey || !isCatalogLabKey(highlightLabKey) || labMode !== "structured") {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`lab-${highlightLabKey}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.focus();
+      }
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [open, highlightLabKey, labMode]);
 
   const handleModeChange = (next: LabMode) => {
     setSaveError(null);
@@ -342,23 +362,58 @@ export const PatientFormDrawer: React.FC<PatientFormDrawerProps> = ({
             />
           </div>
 
+          {highlightLabKey && (
+            <div
+              className="flex items-center gap-2 rounded-lg border border-caution/30 bg-caution-soft px-3 py-2 text-xs text-caution"
+              role="status"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Add missing screening value for{" "}
+                <span className="font-data font-semibold">{highlightLabKey}</span>
+                {isCatalogLabKey(highlightLabKey)
+                  ? " (highlighted below) and save the profile."
+                  : " in Raw JSON mode below and save the profile."}
+              </span>
+            </div>
+          )}
+
           {labMode === "structured" ? (
             <div className="grid grid-cols-1 gap-3 rounded-xl border border-rule-soft bg-well/50 p-3.5 sm:grid-cols-2">
               {CLINICAL_LAB_FIELDS.map((field) => {
                 const rawVal = labsObj[field.key];
                 const strVal =
                   rawVal === null || rawVal === undefined ? "" : String(rawVal);
+                const isHighlighted = highlightLabKey === field.key;
+                const isFilled = strVal.trim() !== "";
 
                 return (
-                  <div key={field.key}>
-                    <FieldLabel htmlFor={`lab-${field.key}`}>
-                      {field.label}
-                      {field.unit && (
-                        <span className="font-data ml-1 text-[10px] text-ink-3">
-                          ({field.unit})
-                        </span>
+                  <div
+                    key={field.key}
+                    className={cn(
+                      isHighlighted &&
+                        "rounded-lg border p-2.5 transition-colors",
+                      isHighlighted &&
+                        (isFilled
+                          ? "border-positive/40 bg-positive-soft/50 ring-2 ring-positive/15"
+                          : "border-caution/50 bg-caution-soft/60 ring-2 ring-caution/20")
+                    )}
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <FieldLabel htmlFor={`lab-${field.key}`} className="mb-0">
+                        {field.label}
+                        {field.unit && (
+                          <span className="font-data ml-1 text-[10px] text-ink-3">
+                            ({field.unit})
+                          </span>
+                        )}
+                      </FieldLabel>
+                      {isHighlighted && (
+                        <Badge variant={isFilled ? "positive" : "caution"} className="text-[10px]">
+                          {isFilled ? "Filled" : "Missing"}
+                        </Badge>
                       )}
-                    </FieldLabel>
+                    </div>
                     {field.kind === "number" ? (
                       <Input
                         id={`lab-${field.key}`}

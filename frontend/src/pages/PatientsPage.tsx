@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Edit2, Plus, Search, Trash2, Users } from "lucide-react";
 import { apiRequest, buildQuery } from "@/api/client";
@@ -35,6 +35,7 @@ const DIAGNOSIS_TABS = [
 
 export const PatientsPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [meta, setMeta] = useState<PaginatedMeta | null>(null);
   const [searchInput, setSearchInput] = useState("");
@@ -46,6 +47,7 @@ export const PatientsPage: React.FC = () => {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingPatient, setEditingPatient] = useState<Patient | null>(null);
+  const [highlightLabKey, setHighlightLabKey] = useState<string | null>(null);
   const [inspectingPatient, setInspectingPatient] = useState<Patient | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Patient | null>(null);
   const [deleteState, setDeleteState] = useState<StatefulButtonState>("idle");
@@ -82,14 +84,64 @@ export const PatientsPage: React.FC = () => {
     void loadPatients();
   }, [loadPatients]);
 
+  const clearEditParams = useCallback(() => {
+    if (!searchParams.has("edit") && !searchParams.has("highlight_lab")) {
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("edit");
+    next.delete("highlight_lab");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  // Deep-link from CriteriaEvalTable: /patients?edit=<id>&highlight_lab=<key>
+  useEffect(() => {
+    const editParam = searchParams.get("edit");
+    if (!editParam) return;
+    const editId = Number(editParam);
+    if (!Number.isInteger(editId) || editId <= 0) {
+      clearEditParams();
+      return;
+    }
+    let cancelled = false;
+    const labParam = searchParams.get("highlight_lab")?.trim() || null;
+    apiRequest<Patient>(`/patients/${editId}`)
+      .then((target) => {
+        if (cancelled) return;
+        setEditingPatient(target);
+        setHighlightLabKey(labParam);
+        setFormOpen(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        toast.error("Could not load requested patient profile.");
+        clearEditParams();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, clearEditParams]);
+
   const openCreate = () => {
     setEditingPatient(null);
+    setHighlightLabKey(null);
+    clearEditParams();
     setFormOpen(true);
   };
 
   const openEdit = (p: Patient) => {
     setEditingPatient(p);
+    setHighlightLabKey(null);
+    clearEditParams();
     setFormOpen(true);
+  };
+
+  const handleFormOpenChange = (open: boolean) => {
+    setFormOpen(open);
+    if (!open) {
+      setHighlightLabKey(null);
+      clearEditParams();
+    }
   };
 
   const confirmDelete = async () => {
@@ -332,8 +384,9 @@ export const PatientsPage: React.FC = () => {
 
       <PatientFormDrawer
         open={formOpen}
-        onOpenChange={setFormOpen}
+        onOpenChange={handleFormOpenChange}
         patient={editingPatient}
+        highlightLabKey={highlightLabKey}
         onSaved={() => void loadPatients()}
       />
 
