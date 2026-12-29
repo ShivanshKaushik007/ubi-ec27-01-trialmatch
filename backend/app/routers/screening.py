@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from backend.app.core.database import get_db
 from backend.app.core.security import get_current_user
@@ -15,6 +15,7 @@ from backend.app.models.entities import Patient, Referral, ScreeningRun, Trial, 
 from backend.app.schemas.api import ScreeningRunRequest, ScreeningRunResponse
 from backend.app.services.ai_bridge import run_prescreening_agent
 from backend.app.services.audit import record_audit_event
+from backend.app.services.pdf_export import build_prescreening_pdf
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/screening", tags=["Pre-Screening Agent"])
@@ -200,4 +201,95 @@ def get_screening_run(
         error_message=r.error_message,
         duration_ms=r.duration_ms,
         created_at=r.created_at,
+    )
+
+
+@router.get(
+    "/{run_id}/export/pdf",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"application/pdf": {}},
+            "description": "Downloadable Pre-Screening Summary PDF (FR-G03).",
+        }
+    },
+)
+def export_screening_pdf(
+    run_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    """Export a print-ready pre-screening summary PDF and record an audit event."""
+    run = db.get(ScreeningRun, run_id)
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Screening run not found."
+        )
+
+    patient = db.get(Patient, run.patient_id)
+    if patient is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found.")
+
+    trial = db.execute(
+        select(Trial).options(selectinload(Trial.sites)).where(Trial.nct_id == run.nct_id)
+    ).scalar_one_or_none()
+    if trial is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trial not found.")
+
+    referral = (
+        db.execute(
+            select(Referral)
+            .where(Referral.screening_run_id == run.id)
+            .order_by(Referral.id.desc())
+            .limit(1)
+        )
+        .scalars()
+        .first()
+    )
+    approver_email: str | None = None
+    if referral and referral.approved_by:
+        approver_user = db.get(User, referral.approved_by)
+        approver_email = approver_user.email if approver_user else None
+
+    pdf_bytes = build_prescreening_pdf(
+        run=run,
+        patient=patient,
+        trial=trial,
+        referral=referral,
+        requested_by_user=current_user,
+        approver_email=approver_email,
+    )
+
+    record_audit_event(
+        db,
+        entity_type="screening_run",
+        entity_id=run.id,
+        action="EXPORTED_PDF",
+        actor=current_user,
+        old_status=run.status,
+        new_status=run.status,
+        notes=f"Exported pre-screening summary PDF for {trial.nct_id}.",
+        metadata={"nct_id": trial.nct_id, "patient_id": patient.id},
+    )
+    db.commit()
+
+    filename = f"trialmatch-screening-{run.id}-{trial.nct_id}.pdf"
+    logger.info(
+        "screening_pdf_exported",
+        extra={
+            "extra_fields": {
+                "run_id": run.id,
+                "nct_id": trial.nct_id,
+                "bytes": len(pdf_bytes),
+                "actor_user_id": current_user.id,
+            }
+        },
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
