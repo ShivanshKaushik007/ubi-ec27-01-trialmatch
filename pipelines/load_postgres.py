@@ -24,6 +24,68 @@ def _clean_val(val: Any) -> Any:
     return val
 
 
+def _study_signature(row: dict[str, Any]) -> tuple[Any, ...]:
+    """Compare key fields to detect new vs updated vs unchanged trials."""
+    enroll = _clean_val(row.get("enrollment_count"))
+    return (
+        _clean_val(row.get("last_update_post_date")),
+        _clean_val(row.get("overall_status")),
+        int(enroll) if enroll is not None else None,
+        _clean_val(row.get("eligibility_criteria")) or "",
+    )
+
+
+def classify_study_changes(
+    studies_df: pd.DataFrame,
+    existing_map: dict[str, tuple[Any, ...]],
+) -> dict[str, list[str]]:
+    """Classify incoming studies into new, updated, and unchanged NCT ID lists."""
+    new_ids: list[str] = []
+    updated_ids: list[str] = []
+    unchanged_ids: list[str] = []
+
+    if studies_df.empty:
+        return {
+            "new_nct_ids": new_ids,
+            "updated_nct_ids": updated_ids,
+            "unchanged_nct_ids": unchanged_ids,
+            "changed_nct_ids": [],
+        }
+
+    for rec in studies_df.to_dict("records"):
+        nct_id = str(rec["nct_id"])
+        sig = _study_signature(rec)
+        if nct_id not in existing_map:
+            new_ids.append(nct_id)
+        elif existing_map[nct_id] != sig:
+            updated_ids.append(nct_id)
+        else:
+            unchanged_ids.append(nct_id)
+
+    return {
+        "new_nct_ids": new_ids,
+        "updated_nct_ids": updated_ids,
+        "unchanged_nct_ids": unchanged_ids,
+        "changed_nct_ids": new_ids + updated_ids,
+    }
+
+
+def resolve_last_ingestion_date(database_url: str | None = None) -> str | None:
+    """Read the latest completed pipeline run's ingestion_date from PostgreSQL."""
+    db_url = database_url or os.getenv("DATABASE_URL")
+    if not db_url:
+        return None
+    engine = create_engine(db_url, pool_pre_ping=True)
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT ingestion_date FROM pipeline_runs "
+                "WHERE status = 'COMPLETED' ORDER BY id DESC LIMIT 1"
+            )
+        ).first()
+    return str(row[0]) if row and row[0] else None
+
+
 def load_to_postgres(
     silver: dict[str, pd.DataFrame],
     gold: dict[str, pd.DataFrame],
@@ -32,7 +94,11 @@ def load_to_postgres(
     database_url: str | None = None,
     status: str = "COMPLETED",
     run_notes: str = "",
-) -> dict[str, int]:
+    incremental: bool = False,
+    trigger_mode: str = "manual",
+    since_date: str | None = None,
+    chunks_reindexed_count: int = 0,
+) -> dict[str, Any]:
     """Load Silver, Gold, pipeline run metadata, and DQ results into PostgreSQL idempotently."""
     db_url = database_url or os.getenv("DATABASE_URL")
     if not db_url:
@@ -44,11 +110,47 @@ def load_to_postgres(
     elig_df = silver["eligibility"]
     summary_df = gold["condition_recruitment_summary"]
 
-    counts = {"trials": 0, "sites": 0, "eligibility_criteria": 0, "dq_checks": len(dq_results)}
+    counts: dict[str, Any] = {
+        "trials": 0,
+        "sites": 0,
+        "eligibility_criteria": 0,
+        "dq_checks": len(dq_results),
+        "new_studies": 0,
+        "updated_studies": 0,
+        "unchanged_studies": 0,
+        "changed_nct_ids": [],
+    }
 
     with engine.begin() as conn:
-        # 1) Upsert trials by nct_id
+        # 0) Classify incoming trials against existing PostgreSQL rows (FR-G01 diffing)
+        existing_map: dict[str, tuple[Any, ...]] = {}
         if not studies_df.empty:
+            incoming_ids = [str(x) for x in studies_df["nct_id"].tolist()]
+            existing_rows = conn.execute(
+                text(
+                    "SELECT nct_id, last_update_post_date, overall_status, "
+                    "enrollment_count, eligibility_criteria "
+                    "FROM trials WHERE nct_id = ANY(:ids)"
+                ),
+                {"ids": incoming_ids},
+            ).fetchall()
+            for r in existing_rows:
+                existing_map[str(r[0])] = (
+                    r[1],
+                    r[2],
+                    int(r[3]) if r[3] is not None else None,
+                    r[4] or "",
+                )
+
+        diff = classify_study_changes(studies_df, existing_map)
+        changed_set = set(diff["changed_nct_ids"])
+        counts["new_studies"] = len(diff["new_nct_ids"])
+        counts["updated_studies"] = len(diff["updated_nct_ids"])
+        counts["unchanged_studies"] = len(diff["unchanged_nct_ids"])
+        counts["changed_nct_ids"] = diff["changed_nct_ids"]
+
+        # 1) Upsert ONLY new/updated trials (leaves updated_at untouched on unchanged rows)
+        if not studies_df.empty and changed_set:
             trial_sql = text(
                 """
                 INSERT INTO trials (
@@ -88,10 +190,13 @@ def load_to_postgres(
                 """
             )
             trial_rows = [
-                {k: _clean_val(v) for k, v in rec.items()} for rec in studies_df.to_dict("records")
+                {k: _clean_val(v) for k, v in rec.items()}
+                for rec in studies_df.to_dict("records")
+                if str(rec["nct_id"]) in changed_set
             ]
-            conn.execute(trial_sql, trial_rows)
-            counts["trials"] = len(trial_rows)
+            if trial_rows:
+                conn.execute(trial_sql, trial_rows)
+                counts["trials"] = len(trial_rows)
 
         # 2) Upsert sites (unique on nct_id, facility, city, country)
         if not sites_df.empty:
@@ -157,8 +262,29 @@ def load_to_postgres(
             counts["eligibility_criteria"] = len(elig_rows)
 
         # 4) Refresh Gold condition_recruitment_summary table
+        # In incremental mode, rebuild from FULL trial_search_view so unchanged trials are NEVER wiped!
         conn.execute(text("DELETE FROM condition_recruitment_summary"))
-        if not summary_df.empty:
+        if incremental:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO condition_recruitment_summary (
+                        primary_condition, primary_phase, country,
+                        trial_count, site_count, total_enrollment
+                    )
+                    SELECT
+                        primary_condition,
+                        primary_phase,
+                        country,
+                        COUNT(DISTINCT nct_id) AS trial_count,
+                        COUNT(*) AS site_count,
+                        COALESCE(SUM(enrollment_count), 0) AS total_enrollment
+                    FROM trial_search_view
+                    GROUP BY primary_condition, primary_phase, country
+                    """
+                )
+            )
+        elif not summary_df.empty:
             sum_sql = text(
                 """
                 INSERT INTO condition_recruitment_summary (
@@ -190,18 +316,28 @@ def load_to_postgres(
             text(
                 """
                 INSERT INTO pipeline_runs (
-                    ingestion_date, status, studies_count, sites_count,
-                    criteria_count, dq_passed, notes, completed_at
+                    ingestion_date, status, trigger_mode, since_date,
+                    studies_count, new_studies_count, updated_studies_count,
+                    unchanged_studies_count, chunks_reindexed_count,
+                    sites_count, criteria_count, dq_passed, notes, completed_at
                 ) VALUES (
-                    :ingestion_date, :status, :studies_count, :sites_count,
-                    :criteria_count, :dq_passed, :notes, :completed_at
+                    :ingestion_date, :status, :trigger_mode, :since_date,
+                    :studies_count, :new_studies_count, :updated_studies_count,
+                    :unchanged_studies_count, :chunks_reindexed_count,
+                    :sites_count, :criteria_count, :dq_passed, :notes, :completed_at
                 ) RETURNING id
                 """
             ),
             {
                 "ingestion_date": ingestion_date,
                 "status": status,
-                "studies_count": counts["trials"],
+                "trigger_mode": trigger_mode,
+                "since_date": since_date,
+                "studies_count": len(studies_df),
+                "new_studies_count": counts["new_studies"],
+                "updated_studies_count": counts["updated_studies"],
+                "unchanged_studies_count": counts["unchanged_studies"],
+                "chunks_reindexed_count": chunks_reindexed_count,
                 "sites_count": counts["sites"],
                 "criteria_count": counts["eligibility_criteria"],
                 "dq_passed": all(r["passed"] for r in dq_results if r["severity"] == "error"),

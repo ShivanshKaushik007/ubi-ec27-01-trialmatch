@@ -42,6 +42,7 @@ def fetch_condition_pages(
     request_timeout: int = 30,
     sleep_seconds: float = 0.25,
     session: requests.Session | None = None,
+    updated_since: str | None = None,
 ) -> dict[str, Any]:
     """Fetch paginated recruiting studies for one condition and save raw Bronze JSON pages."""
     client = session or requests.Session()
@@ -59,6 +60,8 @@ def fetch_condition_pages(
         "filter.overallStatus": "RECRUITING",
         "pageSize": min(PAGE_SIZE, max_studies),
     }
+    if updated_since:
+        params["filter.advanced"] = f"AREA[LastUpdatePostDate]RANGE[{updated_since},MAX]"
 
     page_num = 0
     total_fetched = 0
@@ -76,6 +79,25 @@ def fetch_condition_pages(
         payload = response.json()
 
         studies = payload.get("studies", [])
+        if updated_since:
+            # Local cutoff safeguard in case upstream returns boundary/older rows
+            studies = [
+                st
+                for st in studies
+                if (
+                    str(
+                        (
+                            (st.get("protocolSection") or {})
+                            .get("statusModule", {})
+                            .get("lastUpdatePostDateStruct", {})
+                            .get("date")
+                        )
+                        or ""
+                    )
+                    >= updated_since
+                )
+            ]
+            payload = {**payload, "studies": studies}
         if not studies:
             break
 
@@ -119,6 +141,7 @@ def run_fetch(
     conditions: list[str],
     ingestion_date: str,
     max_per_condition: int = 700,
+    updated_since: str | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch Bronze JSON pages for all requested conditions."""
     bronze_dir = data_dir / "bronze"
@@ -132,6 +155,7 @@ def run_fetch(
                 ingestion_date=ingestion_date,
                 max_studies=max_per_condition,
                 session=session,
+                updated_since=updated_since,
             )
             results.append(stats)
     return results
@@ -149,11 +173,22 @@ def main() -> None:
         help="Comma-separated condition names",
     )
     parser.add_argument("--max-per-condition", type=int, default=700)
+    parser.add_argument(
+        "--updated-since",
+        default=None,
+        help="Optional ISO date YYYY-MM-DD to fetch only studies updated on or after this date",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     conditions = [c.strip() for c in args.conditions.split(",") if c.strip()]
-    summary = run_fetch(args.data_dir, conditions, args.date, args.max_per_condition)
+    summary = run_fetch(
+        args.data_dir,
+        conditions,
+        args.date,
+        args.max_per_condition,
+        updated_since=args.updated_since,
+    )
     total = sum(item["studies_fetched"] for item in summary)
     logger.info(
         "Bronze fetch complete: %d raw study records across %d conditions.", total, len(conditions)
