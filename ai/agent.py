@@ -41,14 +41,17 @@ logger = logging.getLogger(__name__)
 # Maps common lab regex phrases in ClinicalTrials.gov criteria -> patient.lab_flags key + friendly name
 _LAB_RULES: list[tuple[str, str, str]] = [
     (r"hba1c", "hba1c_pct", "HbA1c (%)"),
+    (r"fasting\s+(?:plasma\s+|blood\s+)?glucose|\bfpg\b", "fasting_glucose_mg_dl", "Fasting glucose (mg/dL)"),
     (r"egfr", "egfr_ml_min", "eGFR (mL/min)"),
     (r"fev1", "fev1_pct_predicted", "FEV1 (% predicted)"),
     (r"eosinophil", "eosinophils_cells_ul", "Blood eosinophils (cells/uL)"),
     (r"potassium", "potassium_meq_l", "Serum potassium (mEq/L)"),
     (r"systolic\s+(?:blood\s+pressure|bp)", "systolic_bp_mmhg", "Systolic BP (mmHg)"),
+    (r"diastolic\s+(?:blood\s+pressure|bp)", "diastolic_bp_mmhg", "Diastolic BP (mmHg)"),
     (r"\banc\b|absolute\s+neutrophil", "anc_cells_ul", "ANC (cells/uL)"),
     (r"ecog", "ecog_score", "ECOG performance status"),
     (r"her2", "her2_status", "HER2 status"),
+    (r"\ber\s*/\s*pr\b|estrogen\s+receptor|progesterone\s+receptor", "er_pr_status", "ER/PR status"),
     (r"\bbmi\b|body\s+mass\s+index", "bmi", "BMI"),
 ]
 
@@ -145,7 +148,11 @@ def compare_profile_to_criterion(
     meds_low = [str(m).lower() for m in (patient.current_medications or [])]
 
     def build(
-        status: str, method: str, rationale: str, missing_lab: str | None = None
+        status: str,
+        method: str,
+        rationale: str,
+        missing_lab: str | None = None,
+        missing_lab_key: str | None = None,
     ) -> dict[str, Any]:
         return {
             "criterion_index": c_idx,
@@ -155,6 +162,7 @@ def compare_profile_to_criterion(
             "evaluation_method": method,
             "rationale": rationale,
             "missing_lab": missing_lab,
+            "missing_lab_key": missing_lab_key,
             "citation": citation,
         }
 
@@ -206,8 +214,9 @@ def compare_profile_to_criterion(
             return build(
                 "unknown",
                 "rule",
-                "Patient profile is missing smoker_status flag.",
-                missing_lab="smoker_status",
+                "Missing required lab flag 'Smoker status' in patient profile.",
+                missing_lab="Smoker status",
+                missing_lab_key="smoker_status",
             )
         is_current = str(smoker).lower() == "current"
         if c_type == "exclusion":
@@ -224,8 +233,9 @@ def compare_profile_to_criterion(
             return build(
                 "unknown",
                 "rule",
-                "Patient profile is missing prior_biologic history.",
-                missing_lab="prior_biologic",
+                "Missing required history flag 'Prior biologic' in patient profile.",
+                missing_lab="Prior biologic",
+                missing_lab_key="prior_biologic",
             )
         if c_type == "exclusion":
             return build(
@@ -239,8 +249,9 @@ def compare_profile_to_criterion(
             return build(
                 "unknown",
                 "rule",
-                "Patient profile is missing prior_chemotherapy history.",
-                missing_lab="prior_chemotherapy",
+                "Missing required history flag 'Prior chemotherapy' in patient profile.",
+                missing_lab="Prior chemotherapy",
+                missing_lab_key="prior_chemotherapy",
             )
         if c_type == "exclusion":
             return build(
@@ -284,6 +295,7 @@ def compare_profile_to_criterion(
                     "rule",
                     f"Missing required lab value '{label}' in patient profile.",
                     missing_lab=label,
+                    missing_lab_key=key,
                 )
             # Categorical HER2 check
             if key == "her2_status":
@@ -301,6 +313,36 @@ def compare_profile_to_criterion(
                         "met" if v_low == "positive" else "not_met",
                         "rule",
                         f"HER2 status is '{val}' (criterion asks HER2-positive).",
+                    )
+            # Categorical ER/PR check
+            if key == "er_pr_status":
+                v_norm = str(val).strip().upper()
+                if "er-/pr-" in low or "triple-negative" in low or "triple negative" in low:
+                    ok = v_norm == "ER-/PR-"
+                    if c_type == "exclusion":
+                        ok = not ok
+                    return build(
+                        "met" if ok else "not_met",
+                        "rule",
+                        f"ER/PR status is '{val}' (criterion references ER-/PR-).",
+                    )
+                if "er+" in low or "er-positive" in low or "estrogen receptor positive" in low:
+                    ok = v_norm.startswith("ER+")
+                    if c_type == "exclusion":
+                        ok = not ok
+                    return build(
+                        "met" if ok else "not_met",
+                        "rule",
+                        f"ER/PR status is '{val}' (criterion references ER-positive).",
+                    )
+                if "er-" in low or "er-negative" in low or "estrogen receptor negative" in low:
+                    ok = v_norm.startswith("ER-")
+                    if c_type == "exclusion":
+                        ok = not ok
+                    return build(
+                        "met" if ok else "not_met",
+                        "rule",
+                        f"ER/PR status is '{val}' (criterion references ER-negative).",
                     )
             # ECOG check (e.g. "0 or 1")
             if key == "ecog_score":
@@ -485,7 +527,7 @@ def _node_compare_profile(state: AgentState, llm_fn=generate_text) -> AgentState
     met_n = sum(1 for e in evaluations if e["status"] == "met")
     not_met_n = sum(1 for e in evaluations if e["status"] == "not_met")
     unknown_n = sum(1 for e in evaluations if e["status"] == "unknown")
-    missing_labs = [e["missing_lab"] for e in evaluations if e.get("missing_lab")]
+    missing_labs = list(dict.fromkeys(e["missing_lab"] for e in evaluations if e.get("missing_lab")))
 
     if not_met_n > 0:
         recommendation = "DO_NOT_REFER"

@@ -63,3 +63,47 @@ export function computeLabReadiness(labFlags: Record<string, unknown> | undefine
   if (count === 3) return { count, level: 3, label: "Good" };
   return { count, level: 4, label: "Ready" };
 }
+
+const LEGACY_MISSING_LAB_KEY_MAP: Record<string, string> = {
+  "hba1c (%)": "hba1c_pct",
+  "fasting glucose (mg/dl)": "fasting_glucose_mg_dl",
+  "egfr (ml/min)": "egfr_ml_min",
+  "fev1 (% predicted)": "fev1_pct_predicted",
+  "blood eosinophils (cells/ul)": "eosinophils_cells_ul",
+  "serum potassium (meq/l)": "potassium_meq_l",
+  "systolic bp (mmhg)": "systolic_bp_mmhg",
+  "diastolic bp (mmhg)": "diastolic_bp_mmhg",
+  "anc (cells/ul)": "anc_cells_ul",
+  "ecog performance status": "ecog_score",
+  "her2 status": "her2_status",
+  "er/pr status": "er_pr_status",
+  bmi: "bmi",
+  "smoker status": "smoker_status",
+  "prior biologic": "prior_biologic",
+  "prior chemotherapy": "prior_chemotherapy",
+};
+
+/**
+ * Resolve canonical `patient.lab_flags` key for a criterion's missing lab.
+ * Falls back to legacy label/key mapping so older persisted runs still deep-link cleanly.
+ */
+export function resolveMissingLabKey(
+  missingLab?: string | null,
+  missingLabKey?: string | null
+): string | undefined {
+  if (missingLabKey && missingLabKey.trim()) {
+    return missingLabKey.trim();
+  }
+  if (!missingLab || !missingLab.trim()) {
+    return undefined;
+  }
+  const normalized = missingLab.trim().toLowerCase();
+  if (LAB_META_MAP.has(normalized)) {
+    return normalized;
+  }
+  return LEGACY_MISSING_LAB_KEY_MAP[normalized];
+}
+
+export function isCatalogLabKey(key?: string | null): boolean {
+  return Boolean(key && LAB_META_MAP.has(key));
+}
