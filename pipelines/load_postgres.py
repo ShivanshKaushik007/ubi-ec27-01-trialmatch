@@ -6,6 +6,7 @@ for the same parameters updates rows in place and produces zero duplicates (AC-0
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import datetime, timezone
@@ -156,12 +157,14 @@ def load_to_postgres(
                 INSERT INTO trials (
                     nct_id, brief_title, official_title, brief_summary, arms_interventions_text,
                     overall_status, phases, primary_phase, conditions, primary_condition,
+                    mesh_terms, mesh_ancestors, mesh_ids,
                     eligibility_criteria, minimum_age_raw, maximum_age_raw,
                     min_age_years, max_age_years, sex, healthy_volunteers,
                     enrollment_count, last_update_post_date, ingestion_date
                 ) VALUES (
                     :nct_id, :brief_title, :official_title, :brief_summary, :arms_interventions_text,
                     :overall_status, :phases, :primary_phase, :conditions, :primary_condition,
+                    CAST(:mesh_terms AS jsonb), CAST(:mesh_ancestors AS jsonb), CAST(:mesh_ids AS jsonb),
                     :eligibility_criteria, :minimum_age_raw, :maximum_age_raw,
                     :min_age_years, :max_age_years, :sex, :healthy_volunteers,
                     :enrollment_count, :last_update_post_date, :ingestion_date
@@ -176,6 +179,9 @@ def load_to_postgres(
                     primary_phase = EXCLUDED.primary_phase,
                     conditions = EXCLUDED.conditions,
                     primary_condition = EXCLUDED.primary_condition,
+                    mesh_terms = EXCLUDED.mesh_terms,
+                    mesh_ancestors = EXCLUDED.mesh_ancestors,
+                    mesh_ids = EXCLUDED.mesh_ids,
                     eligibility_criteria = EXCLUDED.eligibility_criteria,
                     minimum_age_raw = EXCLUDED.minimum_age_raw,
                     maximum_age_raw = EXCLUDED.maximum_age_raw,
@@ -189,11 +195,20 @@ def load_to_postgres(
                     updated_at = NOW()
                 """
             )
-            trial_rows = [
-                {k: _clean_val(v) for k, v in rec.items()}
-                for rec in studies_df.to_dict("records")
-                if str(rec["nct_id"]) in changed_set
-            ]
+            trial_rows = []
+            for rec in studies_df.to_dict("records"):
+                if str(rec["nct_id"]) not in changed_set:
+                    continue
+                cleaned = {k: _clean_val(v) for k, v in rec.items()}
+                for col in ("mesh_terms", "mesh_ancestors", "mesh_ids"):
+                    raw_val = rec.get(col)
+                    if isinstance(raw_val, (list, dict)):
+                        cleaned[col] = json.dumps(raw_val, ensure_ascii=False)
+                    elif isinstance(raw_val, str) and raw_val.strip():
+                        cleaned[col] = raw_val
+                    else:
+                        cleaned[col] = "[]"
+                trial_rows.append(cleaned)
             if trial_rows:
                 conn.execute(trial_sql, trial_rows)
                 counts["trials"] = len(trial_rows)
