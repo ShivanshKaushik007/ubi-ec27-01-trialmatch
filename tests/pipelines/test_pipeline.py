@@ -82,7 +82,7 @@ def test_pipeline_idempotent_rerun() -> None:
 def test_quality_checks_all_pass_and_detect_bad_rows() -> None:
     silver = build_silver_tables(SAMPLE_FILE, ingestion_date="2026-12-20")
     checks = run_quality_checks(silver)
-    assert len(checks) == 7
+    assert len(checks) == 8
     assert all(c["passed"] for c in checks), checks
 
     # Corrupt one row's age range and NCT ID to verify DQ checks catch it
