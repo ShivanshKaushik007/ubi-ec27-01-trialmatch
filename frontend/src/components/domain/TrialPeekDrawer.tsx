@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, MapPin } from "lucide-react";
+import { ArrowRight, MapPin, Network } from "lucide-react";
 import { apiRequest } from "@/api/client";
 import type { TrialDetail } from "@/types/api";
 import { AnimatedTabs } from "@/components/ui/AnimatedTabs";
@@ -130,6 +130,57 @@ export const TrialPeekDrawer: React.FC<TrialPeekDrawerProps> = ({
               </p>
             </div>
           </div>
+
+          {((trial.mesh_terms && trial.mesh_terms.length > 0) ||
+            (trial.mesh_ancestors && trial.mesh_ancestors.length > 0)) && (
+            <section className="space-y-2 rounded-xl border border-rule-soft bg-well/40 p-3.5">
+              <p className="eyebrow inline-flex items-center gap-1.5 text-[10px] text-ink-3">
+                <Network className="h-3 w-3 text-clinical" />
+                MeSH Conditions &amp; Hierarchy
+              </p>
+              {trial.mesh_terms && trial.mesh_terms.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {trial.mesh_terms.map((mt) => (
+                    <span
+                      key={mt.id}
+                      title={
+                        mt.source === "ctgov"
+                          ? "From ClinicalTrials.gov API v2 derivedSection"
+                          : "Mapped via TrialMatch offline MeSH taxonomy"
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-clinical/20 bg-clinical-soft px-2 py-0.5 text-[11px] font-medium text-ink"
+                    >
+                      <span className="font-data text-[10px] text-clinical">
+                        {mt.id}
+                      </span>
+                      <span>{mt.term}</span>
+                      {mt.source && (
+                        <span className="text-[9px] uppercase tracking-wider text-ink-3">
+                          {mt.source === "ctgov" ? "CT.gov" : "Tax"}
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {trial.mesh_ancestors && trial.mesh_ancestors.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[10px] font-medium text-ink-3">
+                    Broader:
+                  </span>
+                  {trial.mesh_ancestors.map((anc) => (
+                    <span
+                      key={anc.id}
+                      className="inline-flex items-center gap-1 rounded-md border border-rule-soft bg-surface px-1.5 py-0.5 text-[10px] text-ink-2"
+                    >
+                      <span className="font-data text-ink-3">{anc.id}</span>
+                      <span>{anc.term}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
 
           {trial.official_title && (
             <section className="space-y-1">

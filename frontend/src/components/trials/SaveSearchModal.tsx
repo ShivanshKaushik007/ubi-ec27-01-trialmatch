@@ -126,14 +126,19 @@ export const SaveSearchModal: React.FC<SaveSearchModalProps> = ({
                     Patient: {activePatient.display_name}
                   </Badge>
                 )}
-                {filterChips.length === 0 && !activePatient ? (
+                {filterChips.length === 0 && !activePatient && !filters.expand_mesh ? (
                   <span className="text-xs text-ink-3">All recruiting trials</span>
                 ) : (
-                  filterChips.map(([k, v]) => (
-                    <Badge key={k} variant="neutral">
-                      {k}: {String(v)}
-                    </Badge>
-                  ))
+                  <>
+                    {filterChips.map(([k, v]) => (
+                      <Badge key={k} variant="neutral">
+                        {k}: {String(v)}
+                      </Badge>
+                    ))}
+                    {filters.expand_mesh && (
+                      <Badge variant="clinical">MeSH expansion: ON</Badge>
+                    )}
+                  </>
                 )}
               </div>
             </div>

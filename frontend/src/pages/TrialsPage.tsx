@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Bookmark, BookmarkPlus, Clock, Search, X } from "lucide-react";
+import { Bookmark, BookmarkPlus, Clock, Network, Search, X } from "lucide-react";
 import { apiRequest, buildQuery } from "@/api/client";
 import type {
+  MeshExpansionInfo,
   PaginatedMeta,
   Patient,
   SavedSearch,
@@ -15,6 +16,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/States";
 import { StaggerReveal } from "@/components/motion/StaggerReveal";
 import { PatientContextBar } from "@/components/domain/PatientContextBar";
 import { TrialPeekDrawer } from "@/components/domain/TrialPeekDrawer";
+import { MeshExpansionBanner } from "@/components/trials/MeshExpansionBanner";
 import { SaveSearchModal } from "@/components/trials/SaveSearchModal";
 import { SavedSearchesDrawer } from "@/components/trials/SavedSearchesDrawer";
 import { TrialMatchCard } from "@/components/trials/TrialMatchCard";
@@ -26,6 +28,7 @@ interface TrialSearchResp {
   items: TrialSearchHit[];
   meta: PaginatedMeta;
   search_time_ms: number;
+  mesh_expansion?: MeshExpansionInfo | null;
 }
 
 const PAGE_SIZE = 20;
@@ -39,6 +42,7 @@ export const TrialsPage: React.FC = () => {
     phases: [],
     countries: [],
     distance_bands: [],
+    mesh_categories: [],
   });
 
   const [patientId, setPatientId] = useState(searchParams.get("patient_id") || "");
@@ -48,11 +52,13 @@ export const TrialsPage: React.FC = () => {
   const [distanceBand, setDistanceBand] = useState(searchParams.get("distance_band") || "");
   const [qInput, setQInput] = useState(searchParams.get("q") || "");
   const [debouncedQ, setDebouncedQ] = useState((searchParams.get("q") || "").trim());
+  const [expandMesh, setExpandMesh] = useState(searchParams.get("expand_mesh") !== "0");
   const [page, setPage] = useState(1);
 
   const [hits, setHits] = useState<TrialSearchHit[]>([]);
   const [meta, setMeta] = useState<PaginatedMeta | null>(null);
   const [searchMs, setSearchMs] = useState<number | null>(null);
+  const [meshExpansion, setMeshExpansion] = useState<MeshExpansionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [peekNct, setPeekNct] = useState<string | null>(null);
@@ -87,7 +93,7 @@ export const TrialsPage: React.FC = () => {
       });
   }, []);
 
-  // Keep filter state shareable via URL query params (FR-G01)
+  // Keep filter state shareable via URL query params (FR-G01, FR-S01)
   useEffect(() => {
     const next = new URLSearchParams();
     if (patientId) next.set("patient_id", patientId);
@@ -96,8 +102,9 @@ export const TrialsPage: React.FC = () => {
     if (country) next.set("country", country);
     if (distanceBand) next.set("distance_band", distanceBand);
     if (debouncedQ) next.set("q", debouncedQ);
+    if (!expandMesh) next.set("expand_mesh", "0");
     setSearchParams(next, { replace: true });
-  }, [patientId, condition, phase, country, distanceBand, debouncedQ, setSearchParams]);
+  }, [patientId, condition, phase, country, distanceBand, debouncedQ, expandMesh, setSearchParams]);
 
   const runSearch = useCallback(async () => {
     setLoading(true);
@@ -110,6 +117,7 @@ export const TrialsPage: React.FC = () => {
         distance_band: distanceBand,
         patient_id: patientId || undefined,
         q: debouncedQ,
+        expand_mesh: expandMesh,
         page,
         page_size: PAGE_SIZE,
       });
@@ -117,12 +125,13 @@ export const TrialsPage: React.FC = () => {
       setHits(resp.items);
       setMeta(resp.meta);
       setSearchMs(resp.search_time_ms);
+      setMeshExpansion(resp.mesh_expansion ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Trial search failed.");
     } finally {
       setLoading(false);
     }
-  }, [condition, phase, country, distanceBand, patientId, debouncedQ, page]);
+  }, [condition, phase, country, distanceBand, patientId, debouncedQ, expandMesh, page]);
 
   useEffect(() => {
     void runSearch();
@@ -164,6 +173,7 @@ export const TrialsPage: React.FC = () => {
     setDistanceBand(f.distance_band || "");
     setQInput(f.q || "");
     setDebouncedQ((f.q || "").trim());
+    setExpandMesh(Boolean(f.expand_mesh));
     setPage(1);
   };
 
@@ -261,16 +271,34 @@ export const TrialsPage: React.FC = () => {
             aria-label="Filter by condition"
             value={condition}
             onChange={(e) => {
-              setCondition(e.target.value);
+              const nextCond = e.target.value;
+              setCondition(nextCond);
+              // Automatically enable MeSH expansion when a broader category is chosen
+              if (
+                filters.mesh_categories?.some((cat) => cat.term === nextCond)
+              ) {
+                setExpandMesh(true);
+              }
               setPage(1);
             }}
           >
             <option value="">All Conditions</option>
-            {filters.conditions.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
+            <optgroup label="Core Conditions">
+              {filters.conditions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </optgroup>
+            {filters.mesh_categories && filters.mesh_categories.length > 0 && (
+              <optgroup label="Broader MeSH Categories">
+                {filters.mesh_categories.map((cat) => (
+                  <option key={cat.id} value={cat.term}>
+                    {cat.term} ({cat.id})
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </Select>
           <Select
             aria-label="Filter by phase"
@@ -323,33 +351,69 @@ export const TrialsPage: React.FC = () => {
           </div>
         </div>
 
-        {activeFilterChips.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-rule-soft pt-3">
-            <span className="eyebrow mr-1 text-[10px] text-ink-3">Active:</span>
-            {activeFilterChips.map((chip) => (
-              <button
-                key={chip.key}
-                type="button"
-                onClick={() => {
-                  chip.clear();
-                  setPage(1);
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-rule bg-well px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:border-rule-strong hover:bg-wash"
-              >
-                {chip.label}
-                <X className="h-3 w-3 text-ink-3" />
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={clearAllFilters}
-              className="ml-1 text-[11px] font-medium text-clinical hover:underline"
-            >
-              Clear all
-            </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule-soft pt-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeFilterChips.length > 0 ? (
+              <>
+                <span className="eyebrow mr-1 text-[10px] text-ink-3">Active:</span>
+                {activeFilterChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={() => {
+                      chip.clear();
+                      setPage(1);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-rule bg-well px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:border-rule-strong hover:bg-wash"
+                  >
+                    {chip.label}
+                    <X className="h-3 w-3 text-ink-3" />
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="ml-1 text-[11px] font-medium text-clinical hover:underline"
+                >
+                  Clear all
+                </button>
+              </>
+            ) : (
+              <span className="text-[11px] text-ink-3">
+                Tip: search synonyms like T2DM, HTN, or MeSH IDs (e.g. D001943).
+              </span>
+            )}
           </div>
-        )}
+
+          <button
+            type="button"
+            aria-pressed={expandMesh}
+            onClick={() => {
+              setExpandMesh((prev) => !prev);
+              setPage(1);
+            }}
+            className={
+              expandMesh
+                ? "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-clinical/30 bg-clinical-soft px-2.5 py-1 text-[11px] font-medium text-clinical transition-colors hover:bg-clinical-soft/80"
+                : "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule bg-well px-2.5 py-1 text-[11px] font-medium text-ink-2 transition-colors hover:border-rule-strong hover:text-ink"
+            }
+          >
+            <Network className="h-3.5 w-3.5" />
+            MeSH Broader Match: {expandMesh ? "ON" : "OFF"}
+          </button>
+        </div>
       </div>
+
+      {expandMesh && meshExpansion && meshExpansion.matched_terms.length > 0 && (
+        <MeshExpansionBanner
+          expansion={meshExpansion}
+          onSelectCategory={(term) => {
+            setCondition(term);
+            setExpandMesh(true);
+            setPage(1);
+          }}
+        />
+      )}
 
       {/* Results */}
       {loading ? (
@@ -371,7 +435,7 @@ export const TrialsPage: React.FC = () => {
       ) : (
         <div className="space-y-4">
           <StaggerReveal
-            triggerKey={`${page}-${condition}-${phase}-${country}-${distanceBand}-${patientId}-${debouncedQ}`}
+            triggerKey={`${page}-${condition}-${phase}-${country}-${distanceBand}-${patientId}-${debouncedQ}-${expandMesh}`}
             selector="[data-trial-card]"
             stepMs={22}
             maxAnimated={10}
@@ -422,6 +486,7 @@ export const TrialsPage: React.FC = () => {
           country: country || undefined,
           distance_band: distanceBand || undefined,
           q: debouncedQ || undefined,
+          expand_mesh: expandMesh || undefined,
         }}
         activePatient={activePatient}
         onSaved={(saved) =>

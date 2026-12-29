@@ -7,6 +7,7 @@ import {
   Copy,
   Eye,
   MapPin,
+  Network,
   ShieldAlert,
   ShieldCheck,
   Users,
@@ -59,6 +60,25 @@ export const TrialMatchCard: React.FC<TrialMatchCardProps> = ({
               )}
             </button>
             <Badge variant="clinical">{hit.primary_condition}</Badge>
+            {(hit.match_type === "mesh_synonym" ||
+              hit.match_type === "mesh_hierarchy") && (
+              <Badge
+                variant="neutral"
+                title={
+                  hit.matched_mesh_terms?.length
+                    ? `Matched via MeSH: ${hit.matched_mesh_terms.join(", ")}`
+                    : "Matched via MeSH taxonomy"
+                }
+              >
+                <Network className="h-3 w-3 text-clinical" />
+                {hit.match_type === "mesh_synonym"
+                  ? "MeSH synonym"
+                  : "MeSH broader"}
+                {hit.matched_mesh_terms?.[0]
+                  ? `: ${hit.matched_mesh_terms[0]}`
+                  : ""}
+              </Badge>
+            )}
             <Badge variant="info">{hit.phases}</Badge>
             <Badge variant="positive">
               <span className="animate-health-pulse h-1.5 w-1.5 rounded-full bg-positive" />
