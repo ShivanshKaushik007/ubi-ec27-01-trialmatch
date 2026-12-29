@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, MapPin, Network } from "lucide-react";
 import { apiRequest } from "@/api/client";
@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
 import { EmptyState, ErrorState, LoadingState } from "@/components/States";
+
+const SiteMiniMap = React.lazy(() => import("@/components/trials/SiteMiniMap"));
 
 type PeekTab = "overview" | "criteria" | "sites";
 
@@ -258,8 +260,12 @@ export const TrialPeekDrawer: React.FC<TrialPeekDrawerProps> = ({
           </div>
         )
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-rule-soft">
-          <table className="min-w-full divide-y divide-rule-soft text-xs">
+        <div className="space-y-4">
+          <Suspense fallback={null}>
+            <SiteMiniMap sites={trial.sites} />
+          </Suspense>
+          <div className="overflow-x-auto rounded-lg border border-rule-soft">
+            <table className="min-w-full divide-y divide-rule-soft text-xs">
             <thead>
               <tr className="bg-well/70 text-left">
                 <th className="eyebrow px-3 py-2.5 text-ink-3">Facility</th>
@@ -293,6 +299,7 @@ export const TrialPeekDrawer: React.FC<TrialPeekDrawerProps> = ({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
     </Drawer>
