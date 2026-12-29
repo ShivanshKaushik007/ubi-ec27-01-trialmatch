@@ -12,10 +12,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import Text, select, type_coerce
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Session
 
 from backend.app.models.entities import Patient, Trial, TrialSite
+from pipelines.mesh import expand_mesh_query, map_study_conditions_to_mesh
 
 DISTANCE_BANDS = ["<=50 km", "51-250 km", "251-1000 km", ">1000 km", "Unknown"]
 
@@ -27,6 +29,139 @@ _PHASE_WEIGHT: dict[str, float] = {
     "EARLY_PHASE1": 8.0,
     "NA": 7.0,
 }
+
+
+def _trial_mesh_profile(
+    trial: Any,
+) -> tuple[list[dict[str, str]], set[str], set[str], dict[str, str]]:
+    """Extract normalized MeSH descriptors, ancestor IDs, and display labels for a trial.
+
+    Falls back to on-the-fly taxonomy mapping when stored JSONB columns are empty
+    (e.g. un-backfilled rows or minimal unit-test fixtures).
+    """
+    raw_terms = list(getattr(trial, "mesh_terms", None) or [])
+    raw_anc = list(getattr(trial, "mesh_ancestors", None) or [])
+    raw_ids = list(getattr(trial, "mesh_ids", None) or [])
+
+    if not raw_terms and not raw_ids:
+        cond_text = str(getattr(trial, "conditions", "") or "")
+        primary = str(getattr(trial, "primary_condition", "") or "")
+        cond_list = [c.strip() for c in cond_text.split("|") if c.strip()]
+        mapped = map_study_conditions_to_mesh({}, cond_list, primary)
+        raw_terms = mapped["mesh_terms"]
+        raw_anc = mapped["mesh_ancestors"]
+        raw_ids = mapped["mesh_ids"]
+
+    descriptor_ids: set[str] = set()
+    ancestor_ids: set[str] = set()
+    labels_by_id: dict[str, str] = {}
+
+    for t in raw_terms:
+        if isinstance(t, dict) and t.get("id"):
+            tid = str(t["id"]).upper()
+            descriptor_ids.add(tid)
+            if t.get("term"):
+                labels_by_id[tid] = str(t["term"])
+    for a in raw_anc:
+        if isinstance(a, dict) and a.get("id"):
+            aid = str(a["id"]).upper()
+            if aid not in descriptor_ids:
+                ancestor_ids.add(aid)
+            if a.get("term"):
+                labels_by_id.setdefault(aid, str(a["term"]))
+    for mid in raw_ids:
+        if mid:
+            mid_u = str(mid).upper()
+            if mid_u not in descriptor_ids and mid_u not in ancestor_ids:
+                ancestor_ids.add(mid_u)
+
+    return raw_terms, descriptor_ids, ancestor_ids, labels_by_id
+
+
+def build_mesh_expansion(
+    condition: str | None = None,
+    query: str | None = None,
+) -> dict[str, Any] | None:
+    """Resolve condition filter (preferred) or free-text query into UI expansion metadata."""
+    target = (condition or "").strip() or (query or "").strip()
+    if not target:
+        return None
+    exp = expand_mesh_query(target)
+    if not exp["all_mesh_ids"]:
+        return None
+    return {
+        "query": exp["query"],
+        "descriptor_ids": exp["descriptor_ids"],
+        "hierarchy_ids": exp["hierarchy_ids"],
+        "matched_terms": exp["matched_terms"],
+    }
+
+
+def evaluate_condition_match(
+    trial: Any,
+    patient: Patient | None,
+    condition_filter: str | None = None,
+    *,
+    expand_mesh: bool = False,
+    cond_expansion: dict[str, Any] | None = None,
+    diag_expansions: list[dict[str, Any]] | None = None,
+) -> tuple[float, str, list[str]]:
+    """Score condition fit (0-50) and classify exact vs MeSH synonym vs hierarchy match."""
+    trial_cond_text = f"{trial.primary_condition} {trial.conditions}".lower()
+    cond_clean = (condition_filter or "").strip().lower()
+    has_diagnoses = bool(patient and patient.diagnoses)
+
+    # 1) Exact substring match against patient diagnosis (highest precision)
+    if has_diagnoses and any(d.lower() in trial_cond_text for d in patient.diagnoses):
+        return 50.0, "exact", []
+
+    # 2) MeSH expansion checks (only when enabled)
+    if expand_mesh:
+        _, desc_ids, anc_ids, labels_by_id = _trial_mesh_profile(trial)
+        all_trial_ids = desc_ids | anc_ids
+
+        if has_diagnoses:
+            d_exps = (
+                diag_expansions
+                if diag_expansions is not None
+                else [expand_mesh_query(d) for d in patient.diagnoses]
+            )
+            syn_hits: set[str] = set()
+            hier_hits: set[str] = set()
+            for exp in d_exps:
+                syn_hits.update(desc_ids & set(exp["descriptor_ids"]))
+                hier_hits.update(all_trial_ids & set(exp["hierarchy_ids"]))
+            if syn_hits:
+                labels = sorted(f"{labels_by_id.get(i, i)} [{i}]" for i in syn_hits)
+                return 46.0, "mesh_synonym", labels
+            if hier_hits:
+                labels = sorted(f"{labels_by_id.get(i, i)} [{i}]" for i in hier_hits)
+                return 40.0, "mesh_hierarchy", labels
+
+        if cond_clean and cond_clean in trial_cond_text:
+            return (35.0 if has_diagnoses else 45.0), "filter", []
+
+        if cond_clean:
+            c_exp = (
+                cond_expansion
+                if cond_expansion is not None
+                else expand_mesh_query(condition_filter)
+            )
+            syn_hits = desc_ids & set(c_exp["descriptor_ids"])
+            hier_hits = all_trial_ids & set(c_exp["hierarchy_ids"])
+            if syn_hits:
+                labels = sorted(f"{labels_by_id.get(i, i)} [{i}]" for i in syn_hits)
+                return (32.0 if has_diagnoses else 42.0), "mesh_synonym", labels
+            if hier_hits:
+                labels = sorted(f"{labels_by_id.get(i, i)} [{i}]" for i in hier_hits)
+                return (28.0 if has_diagnoses else 38.0), "mesh_hierarchy", labels
+
+        return 20.0, "none", []
+
+    # 3) Legacy non-MeSH substring matching
+    if cond_clean and cond_clean in trial_cond_text:
+        return (35.0 if has_diagnoses else 45.0), "filter", []
+    return 20.0, "none", []
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -77,18 +212,18 @@ def compute_fit_score(
     patient: Patient | None,
     distance_km: float | None,
     condition_filter: str | None = None,
+    *,
+    expand_mesh: bool = False,
+    condition_match: tuple[float, str, list[str]] | None = None,
 ) -> tuple[float, dict[str, float]]:
     """Compute a transparent, non-demographic fit score (0-100)."""
     # 1) Condition match (0-50)
-    cond_score = 20.0
-    trial_cond_text = f"{trial.primary_condition} {trial.conditions}".lower()
-    if patient and patient.diagnoses:
-        if any(d.lower() in trial_cond_text for d in patient.diagnoses):
-            cond_score = 50.0
-        elif condition_filter and condition_filter.lower() in trial_cond_text:
-            cond_score = 35.0
-    elif condition_filter and condition_filter.lower() in trial_cond_text:
-        cond_score = 45.0
+    if condition_match is not None:
+        cond_score = condition_match[0]
+    else:
+        cond_score, _, _ = evaluate_condition_match(
+            trial, patient, condition_filter=condition_filter, expand_mesh=expand_mesh
+        )
 
     # 2) Phase maturity score (0-15)
     phase_score = _PHASE_WEIGHT.get(trial.primary_phase, 8.0)
@@ -131,6 +266,7 @@ def search_trials(
     distance_band: str | None = None,
     patient: Patient | None = None,
     query: str | None = None,
+    expand_mesh: bool = False,
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[dict[str, Any]], int]:
@@ -141,25 +277,88 @@ def search_trials(
         .where(Trial.overall_status == "RECRUITING")
     )
 
+    dialect = db.bind.dialect.name if db.bind is not None else ""
+    cond_expansion = expand_mesh_query(condition) if (expand_mesh and condition) else None
+    q_expansion = expand_mesh_query(query) if (expand_mesh and query) else None
+    diag_expansions = (
+        [expand_mesh_query(d) for d in patient.diagnoses]
+        if (expand_mesh and patient and patient.diagnoses)
+        else None
+    )
+
     if condition:
         pattern = f"%{condition.strip()}%"
-        stmt = stmt.where(
-            (Trial.primary_condition.ilike(pattern)) | (Trial.conditions.ilike(pattern))
-        )
+        literal_cond = (Trial.primary_condition.ilike(pattern)) | (Trial.conditions.ilike(pattern))
+        if expand_mesh and cond_expansion and cond_expansion["all_mesh_ids"]:
+            if dialect == "postgresql":
+                # Keep raw `trials.mesh_ids` (no CAST) so PostgreSQL uses ix_trials_mesh_ids_gin,
+                # and bind `text[]` to match the native `jsonb ?| text[]` operator strictly.
+                mesh_pred = type_coerce(Trial.mesh_ids, JSONB).has_any(
+                    type_coerce(cond_expansion["all_mesh_ids"], ARRAY(Text))
+                )
+                stmt = stmt.where(literal_cond | mesh_pred)
+            # On SQLite, apply exact OR MeSH filter in Python below so JSON lists work identically
+        else:
+            stmt = stmt.where(literal_cond)
     if phase:
         stmt = stmt.where(Trial.phases.ilike(f"%{phase.strip()}%"))
     if country:
         stmt = stmt.where(TrialSite.country.ilike(country.strip()))
     if query:
-        q = f"%{query.strip()}%"
-        stmt = stmt.where(
-            (Trial.brief_title.ilike(q)) | (Trial.nct_id.ilike(q)) | (TrialSite.facility.ilike(q))
+        q_pat = f"%{query.strip()}%"
+        literal_q = (
+            (Trial.brief_title.ilike(q_pat))
+            | (Trial.nct_id.ilike(q_pat))
+            | (TrialSite.facility.ilike(q_pat))
         )
+        if expand_mesh and q_expansion and q_expansion["all_mesh_ids"]:
+            if dialect == "postgresql":
+                mesh_q_pred = type_coerce(Trial.mesh_ids, JSONB).has_any(
+                    type_coerce(q_expansion["all_mesh_ids"], ARRAY(Text))
+                )
+                stmt = stmt.where(literal_q | mesh_q_pred)
+            # On SQLite, filter in Python below
+        else:
+            stmt = stmt.where(literal_q)
 
     rows = db.execute(stmt).all()
 
     hits: list[dict[str, Any]] = []
+    cond_low = condition.strip().lower() if condition else ""
+    q_low = query.strip().lower() if query else ""
+
     for trial, site in rows:
+        raw_terms, desc_ids, anc_ids, labels_by_id = _trial_mesh_profile(trial)
+        all_trial_ids = desc_ids | anc_ids
+
+        # Apply deferred SQLite OR filter for condition / query when MeSH expansion is enabled
+        if condition and expand_mesh and cond_expansion and cond_expansion["all_mesh_ids"]:
+            if dialect != "postgresql":
+                literal_ok = (
+                    cond_low in (trial.primary_condition or "").lower()
+                    or cond_low in (trial.conditions or "").lower()
+                )
+                mesh_ok = bool(all_trial_ids & set(cond_expansion["all_mesh_ids"]))
+                if not (literal_ok or mesh_ok):
+                    continue
+
+        q_mesh_labels: list[str] = []
+        if query and expand_mesh and q_expansion and q_expansion["all_mesh_ids"]:
+            q_syn = desc_ids & set(q_expansion["descriptor_ids"])
+            q_hier = all_trial_ids & set(q_expansion["hierarchy_ids"])
+            if dialect != "postgresql":
+                literal_q_ok = (
+                    q_low in (trial.brief_title or "").lower()
+                    or q_low in (trial.nct_id or "").lower()
+                    or q_low in (site.facility or "").lower()
+                )
+                if not (literal_q_ok or q_syn or q_hier):
+                    continue
+            if q_syn:
+                q_mesh_labels = sorted(f"{labels_by_id.get(i, i)} [{i}]" for i in q_syn)
+            elif q_hier:
+                q_mesh_labels = sorted(f"{labels_by_id.get(i, i)} [{i}]" for i in q_hier)
+
         distance_km: float | None = None
         if (
             patient is not None
@@ -176,8 +375,31 @@ def search_trials(
         if distance_band and band.lower() != distance_band.strip().lower():
             continue
 
+        cond_match = evaluate_condition_match(
+            trial,
+            patient,
+            condition_filter=condition,
+            expand_mesh=expand_mesh,
+            cond_expansion=cond_expansion,
+            diag_expansions=diag_expansions,
+        )
+        _, match_type, matched_mesh_terms = cond_match
+        if not matched_mesh_terms and q_mesh_labels:
+            matched_mesh_terms = q_mesh_labels
+            if match_type in {"none", "filter"} and q_expansion:
+                match_type = (
+                    "mesh_synonym"
+                    if desc_ids & set(q_expansion["descriptor_ids"])
+                    else "mesh_hierarchy"
+                )
+
         fit_score, breakdown = compute_fit_score(
-            trial, patient, distance_km, condition_filter=condition
+            trial,
+            patient,
+            distance_km,
+            condition_filter=condition,
+            expand_mesh=expand_mesh,
+            condition_match=cond_match,
         )
         proto_eligible: bool | None = None
         proto_notes: list[str] = []
@@ -209,6 +431,9 @@ def search_trials(
                 "score_breakdown": breakdown,
                 "protocol_eligible": proto_eligible,
                 "protocol_notes": proto_notes,
+                "mesh_terms": raw_terms,
+                "match_type": match_type,
+                "matched_mesh_terms": matched_mesh_terms,
             }
         )
 
