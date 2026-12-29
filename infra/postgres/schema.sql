@@ -164,13 +164,35 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     id SERIAL PRIMARY KEY,
     ingestion_date VARCHAR(20) NOT NULL,
     status VARCHAR(20) NOT NULL,
+    trigger_mode VARCHAR(20) NOT NULL DEFAULT 'manual',
+    since_date VARCHAR(20),
     studies_count INTEGER NOT NULL DEFAULT 0,
+    new_studies_count INTEGER NOT NULL DEFAULT 0,
+    updated_studies_count INTEGER NOT NULL DEFAULT 0,
+    unchanged_studies_count INTEGER NOT NULL DEFAULT 0,
+    chunks_reindexed_count INTEGER NOT NULL DEFAULT 0,
     sites_count INTEGER NOT NULL DEFAULT 0,
     criteria_count INTEGER NOT NULL DEFAULT 0,
     dq_passed BOOLEAN NOT NULL DEFAULT FALSE,
     notes TEXT NOT NULL DEFAULT '',
     completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- 10b. Saved Searches (FR-G01)
+CREATE TABLE IF NOT EXISTS saved_searches (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    patient_id INTEGER REFERENCES patients(id) ON DELETE SET NULL,
+    name VARCHAR(120) NOT NULL,
+    filters JSONB NOT NULL DEFAULT '{}'::jsonb,
+    notify_on_change BOOLEAN NOT NULL DEFAULT TRUE,
+    last_run_at TIMESTAMPTZ,
+    last_result_count INTEGER,
+    last_new_match_count INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_saved_searches_user_id ON saved_searches (user_id);
 
 CREATE TABLE IF NOT EXISTS dq_check_results (
     id SERIAL PRIMARY KEY,
