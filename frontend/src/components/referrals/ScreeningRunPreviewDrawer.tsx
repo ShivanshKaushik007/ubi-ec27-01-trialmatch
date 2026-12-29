@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
-import { apiRequest } from "@/api/client";
+import { toast } from "sonner";
+import { ArrowRight, FileDown } from "lucide-react";
+import { apiDownload, apiRequest } from "@/api/client";
 import type { ScreeningRun } from "@/types/api";
 import { FitScoreRing } from "@/components/motion/FitScoreRing";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
+import { StatefulButton, type StatefulButtonState } from "@/components/ui/StatefulButton";
 import { EmptyState, ErrorState, LoadingState } from "@/components/States";
 
 export const ScreeningRunPreviewDrawer: React.FC<{
@@ -17,6 +19,24 @@ export const ScreeningRunPreviewDrawer: React.FC<{
   const [run, setRun] = useState<ScreeningRun | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exportState, setExportState] = useState<StatefulButtonState>("idle");
+
+  const handleExportPdf = async () => {
+    if (!run) return;
+    setExportState("loading");
+    try {
+      const { filename } = await apiDownload(
+        `/screening/${run.id}/export/pdf`,
+        `trialmatch-screening-${run.id}-${run.nct_id}.pdf`
+      );
+      setExportState("success");
+      toast.success(`Downloaded ${filename}`);
+      window.setTimeout(() => setExportState("idle"), 1400);
+    } catch (err) {
+      setExportState("idle");
+      toast.error(err instanceof Error ? err.message : "PDF export failed.");
+    }
+  };
 
   useEffect(() => {
     if (!runId) return;
@@ -42,23 +62,36 @@ export const ScreeningRunPreviewDrawer: React.FC<{
       description="Linked Pre-Screening Agent evidence (read-only snapshot)."
       footer={
         run ? (
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={onClose}>
-              Close
-            </Button>
-            <Button
-              variant="primary"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <StatefulButton
+              variant="outline"
               size="sm"
-              onClick={() => {
-                onClose();
-                navigate(
-                  `/eligibility?nct_id=${run.nct_id}&patient_id=${run.patient_id}`
-                );
-              }}
+              state={exportState}
+              loadingLabel="Exporting…"
+              successLabel="Downloaded"
+              onClick={() => void handleExportPdf()}
             >
-              Open Full Evaluation
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
+              <FileDown className="h-3.5 w-3.5" />
+              Export PDF
+            </StatefulButton>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={onClose}>
+                Close
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  onClose();
+                  navigate(
+                    `/eligibility?nct_id=${run.nct_id}&patient_id=${run.patient_id}`
+                  );
+                }}
+              >
+                Open Full Evaluation
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
         ) : undefined
       }

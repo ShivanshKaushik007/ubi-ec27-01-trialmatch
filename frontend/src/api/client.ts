@@ -51,6 +51,71 @@ export async function apiRequest<T>(
   return data as T;
 }
 
+function parseFilenameFromDisposition(
+  header: string | null,
+  fallback: string
+): string {
+  if (!header) return fallback;
+  const utfMatch = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utfMatch?.[1]) {
+    try {
+      return decodeURIComponent(utfMatch[1].trim());
+    } catch {
+      return utfMatch[1].trim();
+    }
+  }
+  const plainMatch = header.match(/filename="?([^";]+)"?/i);
+  return plainMatch?.[1]?.trim() || fallback;
+}
+
+/**
+ * Authenticated binary file download (sends JWT Bearer header, unlike bare `<a href>`).
+ */
+export async function apiDownload(
+  path: string,
+  fallbackFilename: string
+): Promise<{ filename: string; bytes: number }> {
+  if (!API_BASE_URL) {
+    throw new ApiError(0, "VITE_API_BASE_URL is not configured in environment.");
+  }
+
+  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  const headers = new Headers();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "GET",
+    headers,
+  });
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    const message =
+      data?.message || data?.detail || `Download failed with status ${response.status}`;
+    throw new ApiError(response.status, message);
+  }
+
+  const blob = await response.blob();
+  const filename = parseFilenameFromDisposition(
+    response.headers.get("Content-Disposition"),
+    fallbackFilename
+  );
+
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+  return { filename, bytes: blob.size };
+}
+
 export function buildQuery(params: Record<string, string | number | undefined | null>): string {
   const sp = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {

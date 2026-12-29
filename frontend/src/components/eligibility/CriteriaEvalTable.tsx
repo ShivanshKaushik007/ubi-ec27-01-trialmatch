@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, ArrowRight } from "lucide-react";
+import { toast } from "sonner";
+import { AlertTriangle, ArrowRight, FileDown } from "lucide-react";
+import { apiDownload } from "@/api/client";
 import type { ScreeningRun } from "@/types/api";
 import { cn } from "@/lib/cn";
 import { resolveMissingLabKey } from "@/lib/labs";
@@ -9,6 +11,7 @@ import { StaggerReveal } from "@/components/motion/StaggerReveal";
 import { AnimatedTabs } from "@/components/ui/AnimatedTabs";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { StatefulButton, type StatefulButtonState } from "@/components/ui/StatefulButton";
 import { EmptyState } from "@/components/States";
 
 type EvalFilter = "all" | "met" | "not_met" | "unknown" | "missing_lab";
@@ -42,6 +45,23 @@ function buildPatientLabLink(
 export const CriteriaEvalTable: React.FC<{ run: ScreeningRun }> = ({ run }) => {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<EvalFilter>("all");
+  const [exportState, setExportState] = useState<StatefulButtonState>("idle");
+
+  const handleExportPdf = async () => {
+    setExportState("loading");
+    try {
+      const { filename } = await apiDownload(
+        `/screening/${run.id}/export/pdf`,
+        `trialmatch-screening-${run.id}-${run.nct_id}.pdf`
+      );
+      setExportState("success");
+      toast.success(`Downloaded ${filename}`);
+      window.setTimeout(() => setExportState("idle"), 1400);
+    } catch (err) {
+      setExportState("idle");
+      toast.error(err instanceof Error ? err.message : "PDF export failed.");
+    }
+  };
 
   const counts = useMemo(() => {
     const evals = run.criteria_evaluation || [];
@@ -118,21 +138,38 @@ export const CriteriaEvalTable: React.FC<{ run: ScreeningRun }> = ({ run }) => {
           </div>
         </div>
 
-        {run.draft_referral_id && (
-          <div className="flex flex-col items-start gap-2 sm:items-end">
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          {run.draft_referral_id && (
             <Badge variant="caution">
               Draft #{run.draft_referral_id} → PENDING_APPROVAL
             </Badge>
-            <Button
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <StatefulButton
               variant="outline"
               size="sm"
-              onClick={() => navigate("/referrals")}
+              state={exportState}
+              loadingLabel="Exporting…"
+              successLabel="Downloaded"
+              onClick={() => void handleExportPdf()}
+              className="bg-surface"
             >
-              Open Referral Queue
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
+              <FileDown className="h-3.5 w-3.5" />
+              Export PDF
+            </StatefulButton>
+            {run.draft_referral_id && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate("/referrals")}
+                className="bg-surface"
+              >
+                Open Referral Queue
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
       {/* Consolidated FR-G02 Missing Labs Callout */}
