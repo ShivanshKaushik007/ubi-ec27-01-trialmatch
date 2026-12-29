@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowRight } from "lucide-react";
 import type { ScreeningRun } from "@/types/api";
 import { cn } from "@/lib/cn";
+import { resolveMissingLabKey } from "@/lib/labs";
 import { FitScoreRing } from "@/components/motion/FitScoreRing";
 import { StaggerReveal } from "@/components/motion/StaggerReveal";
 import { AnimatedTabs } from "@/components/ui/AnimatedTabs";
@@ -25,6 +26,19 @@ function methodLabel(method: string) {
   return m.toUpperCase();
 }
 
+function buildPatientLabLink(
+  patientId: number,
+  missingLab?: string | null,
+  missingLabKey?: string | null
+): string {
+  const params = new URLSearchParams({ edit: String(patientId) });
+  const key = resolveMissingLabKey(missingLab, missingLabKey);
+  if (key) {
+    params.set("highlight_lab", key);
+  }
+  return `/patients?${params.toString()}`;
+}
+
 export const CriteriaEvalTable: React.FC<{ run: ScreeningRun }> = ({ run }) => {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<EvalFilter>("all");
@@ -38,6 +52,30 @@ export const CriteriaEvalTable: React.FC<{ run: ScreeningRun }> = ({ run }) => {
       unknown: evals.filter((c) => c.status === "unknown").length,
       missing_lab: evals.filter((c) => Boolean(c.missing_lab)).length,
     };
+  }, [run]);
+
+  const missingLabSummary = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; label: string; key?: string; count: number }
+    >();
+    for (const c of run.criteria_evaluation || []) {
+      if (!c.missing_lab) continue;
+      const resolvedKey = resolveMissingLabKey(c.missing_lab, c.missing_lab_key);
+      const id = resolvedKey ?? c.missing_lab.trim().toLowerCase();
+      const existing = map.get(id);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(id, {
+          id,
+          label: c.missing_lab,
+          key: resolvedKey,
+          count: 1,
+        });
+      }
+    }
+    return Array.from(map.values());
   }, [run]);
 
   const filtered = useMemo(() => {
@@ -96,6 +134,61 @@ export const CriteriaEvalTable: React.FC<{ run: ScreeningRun }> = ({ run }) => {
           </div>
         )}
       </div>
+
+      {/* Consolidated FR-G02 Missing Labs Callout */}
+      {missingLabSummary.length > 0 && (
+        <div
+          className="rounded-xl border border-caution/30 bg-caution-soft/65 p-4"
+          role="region"
+          aria-label="Missing profile labs"
+        >
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-caution" />
+              <div>
+                <p className="text-xs font-semibold text-ink">
+                  Missing profile labs ({missingLabSummary.length} unique ·{" "}
+                  {counts.missing_lab}{" "}
+                  {counts.missing_lab === 1 ? "criterion" : "criteria"} affected)
+                </p>
+                <p className="mt-0.5 text-[11px] text-ink-2">
+                  Click any lab to open Patient #{run.patient_id}&apos;s profile with that field highlighted.
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setFilter("missing_lab")}
+              className="shrink-0 border-caution/30 bg-surface text-caution hover:bg-caution-soft"
+            >
+              Filter affected ({counts.missing_lab})
+            </Button>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {missingLabSummary.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() =>
+                  navigate(
+                    buildPatientLabLink(run.patient_id, item.label, item.key)
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-md border border-caution/30 bg-surface px-2.5 py-1 text-[11px] font-medium text-caution shadow-hairline transition-colors hover:border-caution/60 hover:bg-caution-soft"
+              >
+                <span className="font-data">{item.label}</span>
+                {item.count > 1 && (
+                  <span className="font-data rounded bg-caution-soft px-1 text-[10px]">
+                    ×{item.count}
+                  </span>
+                )}
+                <ArrowRight className="h-3 w-3 shrink-0" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Tally & status filter tabs (highlights FR-G02 missing_lab bonus) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -191,7 +284,15 @@ export const CriteriaEvalTable: React.FC<{ run: ScreeningRun }> = ({ run }) => {
                       {c.missing_lab && (
                         <button
                           type="button"
-                          onClick={() => navigate("/patients")}
+                          onClick={() =>
+                            navigate(
+                              buildPatientLabLink(
+                                run.patient_id,
+                                c.missing_lab,
+                                c.missing_lab_key
+                              )
+                            )
+                          }
                           className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-caution/25 bg-caution-soft px-2 py-1 text-[11px] font-medium text-caution transition-opacity hover:opacity-85"
                         >
                           <AlertTriangle className="h-3 w-3 shrink-0" />
