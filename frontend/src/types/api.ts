@@ -174,8 +174,25 @@ export interface TrialMapSitePoint {
   matched_mesh_terms?: string[];
 }
 
+export interface TrialMapClusterPoint {
+  id: string;
+  latitude: number;
+  longitude: number;
+  site_count: number;
+  trial_count: number;
+  max_fit_score: number;
+  eligible_count: number;
+  ineligible_count: number;
+  sample_location: string;
+  bounds: [number, number, number, number];
+}
+
 export interface TrialMapSitesResponse {
+  mode?: "sites" | "clusters";
+  zoom?: number | null;
+  cell_deg?: number | null;
   items: TrialMapSitePoint[];
+  clusters?: TrialMapClusterPoint[];
   total_matching_sites: number;
   mappable_sites: number;
   missing_coords_count: number;

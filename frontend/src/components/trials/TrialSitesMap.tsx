@@ -12,15 +12,23 @@ import {
   Marker,
   Popup,
   TileLayer,
+  Tooltip,
   useMap,
   useMapEvents,
 } from "react-leaflet";
-import { LocateFixed, Search, WifiOff, X } from "lucide-react";
-import type { PatientLocationPoint, TrialMapSitePoint } from "@/types/api";
+import { Layers, LocateFixed, Search, WifiOff, X } from "lucide-react";
+import type {
+  PatientLocationPoint,
+  TrialMapClusterPoint,
+  TrialMapSitePoint,
+} from "@/types/api";
 import { TrialMapPopup } from "@/components/trials/TrialMapPopup";
 import { Button } from "@/components/ui/Button";
 
 export interface TrialSitesMapProps {
+  mode?: "sites" | "clusters";
+  serverZoom?: number | null;
+  serverClusters?: TrialMapClusterPoint[];
   sites: TrialMapSitePoint[];
   totalMatchingSites: number;
   mappableSites: number;
@@ -32,6 +40,7 @@ export interface TrialSitesMapProps {
   activeBbox?: string | null;
   fitKey: string;
   onSearchArea?: (bbox: string) => void;
+  onViewportDrilldown?: (bbox: string, zoom: number, immediate?: boolean) => void;
   onClearArea?: () => void;
   onPeek: (nctId: string) => void;
   onScreen: (nctId: string) => void;
@@ -71,14 +80,38 @@ function pinColorForSites(groupSites: TrialMapSitePoint[]): string {
     : COLOR_CAUTION;
 }
 
-function makeClusterIcon(count: number): L.DivIcon {
-  const size = count >= 100 ? 44 : count >= 20 ? 38 : 32;
+function formatClusterCount(count: number): string {
+  if (count >= 10000) return `${Math.round(count / 1000)}k`;
+  if (count >= 1000) return `${(count / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  return String(count);
+}
+
+function colorForServerCluster(cluster: TrialMapClusterPoint): string {
+  if (cluster.eligible_count === 0 && cluster.ineligible_count === 0) {
+    return COLOR_NEUTRAL;
+  }
+  return cluster.eligible_count > 0 ? COLOR_ELIGIBLE : COLOR_CAUTION;
+}
+
+function makeClusterIcon(count: number, color: string = COLOR_ELIGIBLE): L.DivIcon {
+  const size = count >= 1000 ? 48 : count >= 100 ? 42 : count >= 20 ? 36 : 32;
+  const label = formatClusterCount(count);
   return L.divIcon({
     className: "trialmatch-cluster-icon",
-    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:#0f5c52;color:#f4f2ec;border:2.5px solid #faf9f6;box-shadow:0 4px 12px rgba(20,43,40,0.28);display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;">${count}</div>`,
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${color};color:#f4f2ec;border:2.5px solid #faf9f6;box-shadow:0 4px 12px rgba(20,43,40,0.28);display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;">${label}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
+}
+
+function formatBboxString(bbox: [number, number, number, number]): string {
+  const [w, s, e, n] = bbox;
+  return [
+    Math.max(-180, Math.min(180, w)).toFixed(4),
+    Math.max(-90, Math.min(90, s)).toFixed(4),
+    Math.max(-180, Math.min(180, e)).toFixed(4),
+    Math.max(-90, Math.min(90, n)).toFixed(4),
+  ].join(",");
 }
 
 function makeMultiPinIcon(count: number, color: string): L.DivIcon {
@@ -105,24 +138,27 @@ interface ViewportState {
 interface ViewportControllerProps {
   fitKey: string;
   groups: CoordGroup[];
+  serverClusters: TrialMapClusterPoint[];
   patientLocation?: PatientLocationPoint | null;
   activeBbox?: string | null;
   resetSignal: number;
+  programmaticRef: React.MutableRefObject<boolean>;
   onViewportChange: (vp: ViewportState, userMoved: boolean) => void;
 }
 
 const ViewportController: React.FC<ViewportControllerProps> = ({
   fitKey,
   groups,
+  serverClusters,
   patientLocation,
   activeBbox,
   resetSignal,
+  programmaticRef,
   onViewportChange,
 }) => {
   const map = useMap();
   const lastFitKeyRef = useRef<string>("");
   const lastResetRef = useRef<number>(0);
-  const programmaticRef = useRef(false);
 
   const emitViewport = useCallback(
     (userMoved: boolean) => {
@@ -162,7 +198,10 @@ const ViewportController: React.FC<ViewportControllerProps> = ({
     lastFitKeyRef.current = fitKey;
     lastResetRef.current = resetSignal;
 
-    const coords: [number, number][] = groups.map((g) => [g.latitude, g.longitude]);
+    const coords: [number, number][] = [
+      ...groups.map((g) => [g.latitude, g.longitude] as [number, number]),
+      ...serverClusters.map((c) => [c.latitude, c.longitude] as [number, number]),
+    ];
     if (patientLocation) {
       coords.push([patientLocation.latitude, patientLocation.longitude]);
     }
@@ -181,16 +220,30 @@ const ViewportController: React.FC<ViewportControllerProps> = ({
     }
     // Emit immediately in case map bounds didn't trigger moveend
     emitViewport(false);
-  }, [fitKey, groups, patientLocation, activeBbox, resetSignal, map, emitViewport]);
+  }, [
+    fitKey,
+    groups,
+    serverClusters,
+    patientLocation,
+    activeBbox,
+    resetSignal,
+    map,
+    programmaticRef,
+    emitViewport,
+  ]);
 
   return null;
 };
 
 /**
  * Interactive, clustered Canvas Leaflet map of recruiting trial sites (FR-S02).
- * Zero API key required; gracefully degrades to an offline grid if OSM tiles fail.
+ * Supports zoom-aware server-side grid clustering covering 100% of matching sites
+ * plus local pin grouping when zoomed into exact coordinates.
  */
 const TrialSitesMap: React.FC<TrialSitesMapProps> = ({
+  mode = "sites",
+  serverZoom = null,
+  serverClusters = [],
   sites,
   totalMatchingSites,
   mappableSites,
@@ -202,11 +255,13 @@ const TrialSitesMap: React.FC<TrialSitesMapProps> = ({
   activeBbox,
   fitKey,
   onSearchArea,
+  onViewportDrilldown,
   onClearArea,
   onPeek,
   onScreen,
 }) => {
   const mapRef = useRef<L.Map | null>(null);
+  const programmaticRef = useRef(false);
   const [viewport, setViewport] = useState<ViewportState>({
     bbox: [-180, -85, 180, 85],
     zoom: 2,
@@ -214,6 +269,7 @@ const TrialSitesMap: React.FC<TrialSitesMapProps> = ({
   const [mapMoved, setMapMoved] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
   const [tileErrors, setTileErrors] = useState(0);
+  const isClusterMode = mode === "clusters";
 
   // Bucket co-located trials at identical coordinates (4 decimals ~= 11m precision)
   const groups = useMemo<CoordGroup[]>(() => {
@@ -277,22 +333,69 @@ const TrialSitesMap: React.FC<TrialSitesMapProps> = ({
       setViewport(vp);
       if (userMoved) {
         setMapMoved(true);
+        // Auto-drill/merge seamlessly when server-side clustering is active or zooming back out
+        if (onViewportDrilldown && (isClusterMode || activeBbox)) {
+          const nextZoom = Math.round(vp.zoom);
+          onViewportDrilldown(formatBboxString(vp.bbox), nextZoom, false);
+        }
       }
     },
-    []
+    [onViewportDrilldown, isClusterMode, activeBbox]
+  );
+
+  const handleServerClusterClick = useCallback(
+    (cluster: TrialMapClusterPoint) => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      const [minLon, minLat, maxLon, maxLat] = cluster.bounds;
+      const spanLon = Math.abs(maxLon - minLon);
+      const spanLat = Math.abs(maxLat - minLat);
+      const currentZoom = map.getZoom();
+
+      programmaticRef.current = true;
+      map.once("moveend", () => {
+        if (!onViewportDrilldown) return;
+        const b = map.getBounds();
+        onViewportDrilldown(
+          formatBboxString([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]),
+          Math.round(map.getZoom()),
+          true
+        );
+      });
+
+      if (spanLon < 0.002 && spanLat < 0.002) {
+        // Identical hospital coordinates: jump past detail zoom (10) so exact pins open
+        map.setView([cluster.latitude, cluster.longitude], Math.max(currentZoom + 2, 12), {
+          animate: true,
+        });
+      } else {
+        const bounds = L.latLngBounds([
+          [minLat, minLon],
+          [maxLat, maxLon],
+        ]);
+        const targetZoom = map.getBoundsZoom(bounds, false, L.point(48, 48));
+        if (targetZoom <= currentZoom) {
+          map.setView([cluster.latitude, cluster.longitude], Math.min(currentZoom + 2, 12), {
+            animate: true,
+          });
+        } else {
+          map.fitBounds(bounds, {
+            padding: [48, 48],
+            maxZoom: 12,
+            animate: true,
+          });
+        }
+      }
+      setMapMoved(false);
+    },
+    [onViewportDrilldown]
   );
 
   const handleSearchThisArea = () => {
     if (!onSearchArea) return;
-    const [w, s, e, n] = viewport.bbox;
-    const clamped = [
-      Math.max(-180, Math.min(180, w)).toFixed(4),
-      Math.max(-90, Math.min(90, s)).toFixed(4),
-      Math.max(-180, Math.min(180, e)).toFixed(4),
-      Math.max(-90, Math.min(90, n)).toFixed(4),
-    ];
     setMapMoved(false);
-    onSearchArea(clamped.join(","));
+    onSearchArea(formatBboxString(viewport.bbox));
   };
 
   const radiusMeters = distanceBand ? BAND_RADIUS_METERS[distanceBand] : undefined;
@@ -306,20 +409,47 @@ const TrialSitesMap: React.FC<TrialSitesMapProps> = ({
       {/* Coverage & legend bar */}
       <div className="flex flex-col justify-between gap-2 rounded-xl border border-rule bg-surface px-4 py-2.5 text-xs shadow-hairline lg:flex-row lg:items-center">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-ink-2">
-            <strong className="font-data text-ink">{sites.length.toLocaleString()}</strong>{" "}
-            of{" "}
-            <strong className="font-data text-ink">
-              {totalMatchingSites.toLocaleString()}
-            </strong>{" "}
-            sites plotted
-          </span>
+          {isClusterMode ? (
+            <>
+              <span className="text-ink-2">
+                <strong className="font-data text-ink">
+                  {mappableSites.toLocaleString()}
+                </strong>{" "}
+                of{" "}
+                <strong className="font-data text-ink">
+                  {totalMatchingSites.toLocaleString()}
+                </strong>{" "}
+                sites clustered (
+                <span className="font-data text-ink">{serverClusters.length}</span>{" "}
+                regions
+                {sites.length > 0 ? (
+                  <>
+                    , <span className="font-data text-ink">{sites.length}</span> single
+                  </>
+                ) : null}
+                )
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md border border-clinical/25 bg-clinical-soft px-2 py-0.5 text-[11px] font-medium text-clinical">
+                <Layers className="h-3 w-3" />
+                Server clustered · z{serverZoom ?? Math.round(viewport.zoom)}
+              </span>
+            </>
+          ) : (
+            <span className="text-ink-2">
+              <strong className="font-data text-ink">{sites.length.toLocaleString()}</strong>{" "}
+              of{" "}
+              <strong className="font-data text-ink">
+                {totalMatchingSites.toLocaleString()}
+              </strong>{" "}
+              sites plotted
+            </span>
+          )}
           {missingCoordsCount > 0 && (
             <span className="rounded-md border border-caution/25 bg-caution-soft px-2 py-0.5 text-[11px] font-medium text-caution">
               {missingCoordsCount.toLocaleString()} missing coordinates
             </span>
           )}
-          {truncated && (
+          {!isClusterMode && truncated && (
             <span className="rounded-md border border-rule bg-well px-2 py-0.5 text-[11px] text-ink-2">
               Showing top {limit.toLocaleString()} of {mappableSites.toLocaleString()} in view
             </span>
@@ -390,9 +520,11 @@ const TrialSitesMap: React.FC<TrialSitesMapProps> = ({
           <ViewportController
             fitKey={fitKey}
             groups={groups}
+            serverClusters={isClusterMode ? serverClusters : []}
             patientLocation={patientLocation}
             activeBbox={activeBbox}
             resetSignal={resetSignal}
+            programmaticRef={programmaticRef}
             onViewportChange={handleViewportChange}
           />
 
@@ -435,86 +567,138 @@ const TrialSitesMap: React.FC<TrialSitesMapProps> = ({
             </Marker>
           )}
 
-          {/* Clustered trial site markers */}
-          {clusters.map((feature) => {
-            const [lon, lat] = feature.geometry.coordinates;
-            const props = feature.properties as
-              | ClusterProperties
-              | GroupProps;
-
-            if ("cluster" in props && props.cluster) {
-              const clusterId = Number(props.cluster_id);
-              const totalCount =
-                (props as unknown as { totalTrials?: number }).totalTrials ??
-                props.point_count;
-              return (
+          {/* Server-side grid clusters (zoomed out, 100% coverage) + isolated single pins */}
+          {isClusterMode
+            ? serverClusters.map((cluster) => (
                 <Marker
-                  key={`cluster-${clusterId}`}
-                  position={[lat, lon]}
-                  icon={makeClusterIcon(totalCount)}
+                  key={cluster.id}
+                  position={[cluster.latitude, cluster.longitude]}
+                  icon={makeClusterIcon(
+                    cluster.site_count,
+                    colorForServerCluster(cluster)
+                  )}
                   eventHandlers={{
-                    click: () => {
-                      const map = mapRef.current;
-                      if (!map) return;
-                      const targetZoom = Math.min(
-                        index.getClusterExpansionZoom(clusterId),
-                        16
-                      );
-                      map.setView([lat, lon], targetZoom, { animate: true });
-                    },
+                    click: () => handleServerClusterClick(cluster),
                   }}
-                />
-              );
-            }
-
-            const { group } = props as GroupProps;
-            const color = pinColorForSites(group.sites);
-
-            if (group.sites.length > 1) {
-              return (
-                <Marker
-                  key={group.key}
-                  position={[lat, lon]}
-                  icon={makeMultiPinIcon(group.sites.length, color)}
                 >
-                  <Popup>
-                    <TrialMapPopup
-                      sites={group.sites}
-                      onPeek={onPeek}
-                      onScreen={onScreen}
-                    />
-                  </Popup>
+                  <Tooltip direction="top" offset={[0, -16]}>
+                    <div className="text-[11px] leading-snug">
+                      <p className="font-semibold">{cluster.sample_location}</p>
+                      <p className="font-data">
+                        {cluster.site_count.toLocaleString()} sites ·{" "}
+                        {cluster.trial_count.toLocaleString()} trials
+                      </p>
+                      <p className="text-[10px] opacity-75">Click to zoom in</p>
+                    </div>
+                  </Tooltip>
                 </Marker>
-              );
-            }
+              ))
+            : null}
 
-            return (
-              <CircleMarker
-                key={group.key}
-                center={[lat, lon]}
-                radius={7}
-                pathOptions={{
-                  color: "#faf9f6",
-                  weight: 2,
-                  fillColor: color,
-                  fillOpacity: 0.92,
-                }}
-              >
-                <Popup>
-                  <TrialMapPopup
-                    sites={group.sites}
-                    onPeek={onPeek}
-                    onScreen={onScreen}
-                  />
-                </Popup>
-              </CircleMarker>
-            );
-          })}
+          {isClusterMode
+            ? groups.map((group) => {
+                const color = pinColorForSites(group.sites);
+                return (
+                  <CircleMarker
+                    key={group.key}
+                    center={[group.latitude, group.longitude]}
+                    radius={7}
+                    pathOptions={{
+                      color: "#faf9f6",
+                      weight: 2,
+                      fillColor: color,
+                      fillOpacity: 0.92,
+                    }}
+                  >
+                    <Popup>
+                      <TrialMapPopup
+                        sites={group.sites}
+                        onPeek={onPeek}
+                        onScreen={onScreen}
+                      />
+                    </Popup>
+                  </CircleMarker>
+                );
+              })
+            : clusters.map((feature) => {
+                const [lon, lat] = feature.geometry.coordinates;
+                const props = feature.properties as
+                  | ClusterProperties
+                  | GroupProps;
+
+                if ("cluster" in props && props.cluster) {
+                  const clusterId = Number(props.cluster_id);
+                  const totalCount =
+                    (props as unknown as { totalTrials?: number }).totalTrials ??
+                    props.point_count;
+                  return (
+                    <Marker
+                      key={`cluster-${clusterId}`}
+                      position={[lat, lon]}
+                      icon={makeClusterIcon(totalCount)}
+                      eventHandlers={{
+                        click: () => {
+                          const map = mapRef.current;
+                          if (!map) return;
+                          const targetZoom = Math.min(
+                            index.getClusterExpansionZoom(clusterId),
+                            16
+                          );
+                          map.setView([lat, lon], targetZoom, { animate: true });
+                        },
+                      }}
+                    />
+                  );
+                }
+
+                const { group } = props as GroupProps;
+                const color = pinColorForSites(group.sites);
+
+                if (group.sites.length > 1) {
+                  return (
+                    <Marker
+                      key={group.key}
+                      position={[lat, lon]}
+                      icon={makeMultiPinIcon(group.sites.length, color)}
+                    >
+                      <Popup>
+                        <TrialMapPopup
+                          sites={group.sites}
+                          onPeek={onPeek}
+                          onScreen={onScreen}
+                        />
+                      </Popup>
+                    </Marker>
+                  );
+                }
+
+                return (
+                  <CircleMarker
+                    key={group.key}
+                    center={[lat, lon]}
+                    radius={7}
+                    pathOptions={{
+                      color: "#faf9f6",
+                      weight: 2,
+                      fillColor: color,
+                      fillOpacity: 0.92,
+                    }}
+                  >
+                    <Popup>
+                      <TrialMapPopup
+                        sites={group.sites}
+                        onPeek={onPeek}
+                        onScreen={onScreen}
+                      />
+                    </Popup>
+                  </CircleMarker>
+                );
+              })}
         </MapContainer>
 
         {/* Floating map actions */}
         <div className="pointer-events-none absolute right-3 top-3 z-[400] flex flex-wrap items-center justify-end gap-1.5">
-          {onSearchArea && mapMoved && (
+          {!isClusterMode && onSearchArea && mapMoved && (
             <Button
               variant="primary"
               size="sm"

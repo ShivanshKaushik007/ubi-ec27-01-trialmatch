@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Bookmark, BookmarkPlus, Clock, Network, Search, X } from "lucide-react";
 import { apiRequest, buildQuery } from "@/api/client";
@@ -64,6 +64,8 @@ export const TrialsPage: React.FC = () => {
     searchParams.get("view") === "map" ? "map" : "list"
   );
   const [mapBbox, setMapBbox] = useState<string | null>(null);
+  const [mapZoom, setMapZoom] = useState<number>(2);
+  const drilldownTimerRef = useRef<number | null>(null);
   const [page, setPage] = useState(1);
 
   const [hits, setHits] = useState<TrialSearchHit[]>([]);
@@ -108,10 +110,38 @@ export const TrialsPage: React.FC = () => {
       });
   }, []);
 
-  // Clear manual map viewport bbox whenever primary query filters change
+  // Clear manual map viewport bbox & zoom whenever primary query filters change
   useEffect(() => {
     setMapBbox(null);
+    setMapZoom(2);
   }, [patientId, condition, phase, country, distanceBand, debouncedQ, expandMesh]);
+
+  useEffect(() => {
+    return () => {
+      if (drilldownTimerRef.current !== null) {
+        window.clearTimeout(drilldownTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleViewportDrilldown = useCallback(
+    (nextBbox: string, nextZoom: number, immediate = false) => {
+      if (drilldownTimerRef.current !== null) {
+        window.clearTimeout(drilldownTimerRef.current);
+        drilldownTimerRef.current = null;
+      }
+      const apply = () => {
+        setMapBbox(nextBbox);
+        setMapZoom(nextZoom);
+      };
+      if (immediate) {
+        apply();
+      } else {
+        drilldownTimerRef.current = window.setTimeout(apply, 240);
+      }
+    },
+    []
+  );
 
   // Keep filter state shareable via URL query params (FR-G01, FR-S01, FR-S02)
   useEffect(() => {
@@ -167,6 +197,8 @@ export const TrialsPage: React.FC = () => {
         q: debouncedQ,
         expand_mesh: expandMesh,
         bbox: mapBbox || undefined,
+        zoom: mapZoom,
+        cluster: true,
         limit: MAP_SITE_LIMIT,
       });
       const resp = await apiRequest<TrialMapSitesResponse>(`/trials/map-sites${qs}`);
@@ -177,7 +209,7 @@ export const TrialsPage: React.FC = () => {
     } finally {
       setMapLoading(false);
     }
-  }, [condition, phase, country, distanceBand, patientId, debouncedQ, expandMesh, mapBbox]);
+  }, [condition, phase, country, distanceBand, patientId, debouncedQ, expandMesh, mapBbox, mapZoom]);
 
   useEffect(() => {
     if (viewMode === "list") {
@@ -212,6 +244,7 @@ export const TrialsPage: React.FC = () => {
     setQInput("");
     setDebouncedQ("");
     setMapBbox(null);
+    setMapZoom(2);
     setPage(1);
   };
 
@@ -282,7 +315,9 @@ export const TrialsPage: React.FC = () => {
               <span className="font-data font-medium text-ink">
                 {mapData.mappable_sites.toLocaleString()}
               </span>
-              <span className="text-ink-3">mapped sites in</span>
+              <span className="text-ink-3">
+                {mapData.mode === "clusters" ? "clustered sites in" : "mapped sites in"}
+              </span>
               <span className="font-data font-medium text-clinical">
                 {mapData.query_time_ms} ms
               </span>
@@ -495,7 +530,8 @@ export const TrialsPage: React.FC = () => {
           <LoadingState label="Plotting recruiting trial sites…" />
         ) : mapError ? (
           <ErrorState message={mapError} onRetry={runMapSearch} />
-        ) : !mapData || mapData.items.length === 0 ? (
+        ) : !mapData ||
+          (mapData.items.length === 0 && !(mapData.clusters && mapData.clusters.length > 0)) ? (
           <EmptyState
             title="No mappable trial sites match these filters"
             subtitle={
@@ -505,7 +541,14 @@ export const TrialsPage: React.FC = () => {
             }
             action={
               mapBbox ? (
-                <Button variant="outline" size="sm" onClick={() => setMapBbox(null)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setMapBbox(null);
+                    setMapZoom(2);
+                  }}
+                >
                   Clear area filter
                 </Button>
               ) : activeFilterChips.length > 0 ? (
@@ -519,6 +562,9 @@ export const TrialsPage: React.FC = () => {
           <Suspense fallback={<LoadingState label="Loading interactive map…" />}>
             <div className={mapLoading ? "opacity-80 transition-opacity" : ""}>
               <TrialSitesMap
+                mode={mapData.mode}
+                serverZoom={mapData.zoom}
+                serverClusters={mapData.clusters}
                 sites={mapData.items}
                 totalMatchingSites={mapData.total_matching_sites}
                 mappableSites={mapData.mappable_sites}
@@ -530,7 +576,11 @@ export const TrialsPage: React.FC = () => {
                 activeBbox={mapBbox}
                 fitKey={`${condition}-${phase}-${country}-${distanceBand}-${patientId}-${debouncedQ}-${expandMesh}`}
                 onSearchArea={(bbox) => setMapBbox(bbox)}
-                onClearArea={() => setMapBbox(null)}
+                onViewportDrilldown={handleViewportDrilldown}
+                onClearArea={() => {
+                  setMapBbox(null);
+                  setMapZoom(2);
+                }}
                 onPeek={(nct) => setPeekNct(nct)}
                 onScreen={(nct) =>
                   navigate(
