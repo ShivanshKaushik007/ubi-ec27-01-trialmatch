@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Bookmark, BookmarkPlus, Clock, Network, Search, X } from "lucide-react";
 import { apiRequest, buildQuery } from "@/api/client";
@@ -10,6 +10,7 @@ import type {
   SavedSearchListResponse,
   SavedSearchRunResponse,
   TrialFilterOptions,
+  TrialMapSitesResponse,
   TrialSearchHit,
 } from "@/types/api";
 import { EmptyState, ErrorState, LoadingState } from "@/components/States";
@@ -20,9 +21,14 @@ import { MeshExpansionBanner } from "@/components/trials/MeshExpansionBanner";
 import { SaveSearchModal } from "@/components/trials/SaveSearchModal";
 import { SavedSearchesDrawer } from "@/components/trials/SavedSearchesDrawer";
 import { TrialMatchCard } from "@/components/trials/TrialMatchCard";
+import { AnimatedTabs } from "@/components/ui/AnimatedTabs";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
 import { PaginationBar } from "@/components/ui/PaginationBar";
+
+const TrialSitesMap = React.lazy(() => import("@/components/trials/TrialSitesMap"));
+
+type TrialsViewMode = "list" | "map";
 
 interface TrialSearchResp {
   items: TrialSearchHit[];
@@ -32,6 +38,7 @@ interface TrialSearchResp {
 }
 
 const PAGE_SIZE = 20;
+const MAP_SITE_LIMIT = 500;
 
 export const TrialsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -53,6 +60,10 @@ export const TrialsPage: React.FC = () => {
   const [qInput, setQInput] = useState(searchParams.get("q") || "");
   const [debouncedQ, setDebouncedQ] = useState((searchParams.get("q") || "").trim());
   const [expandMesh, setExpandMesh] = useState(searchParams.get("expand_mesh") !== "0");
+  const [viewMode, setViewMode] = useState<TrialsViewMode>(
+    searchParams.get("view") === "map" ? "map" : "list"
+  );
+  const [mapBbox, setMapBbox] = useState<string | null>(null);
   const [page, setPage] = useState(1);
 
   const [hits, setHits] = useState<TrialSearchHit[]>([]);
@@ -62,6 +73,10 @@ export const TrialsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [peekNct, setPeekNct] = useState<string | null>(null);
+
+  const [mapData, setMapData] = useState<TrialMapSitesResponse | null>(null);
+  const [mapLoading, setMapLoading] = useState(false);
+  const [mapError, setMapError] = useState<string | null>(null);
 
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -93,7 +108,12 @@ export const TrialsPage: React.FC = () => {
       });
   }, []);
 
-  // Keep filter state shareable via URL query params (FR-G01, FR-S01)
+  // Clear manual map viewport bbox whenever primary query filters change
+  useEffect(() => {
+    setMapBbox(null);
+  }, [patientId, condition, phase, country, distanceBand, debouncedQ, expandMesh]);
+
+  // Keep filter state shareable via URL query params (FR-G01, FR-S01, FR-S02)
   useEffect(() => {
     const next = new URLSearchParams();
     if (patientId) next.set("patient_id", patientId);
@@ -103,8 +123,9 @@ export const TrialsPage: React.FC = () => {
     if (distanceBand) next.set("distance_band", distanceBand);
     if (debouncedQ) next.set("q", debouncedQ);
     if (!expandMesh) next.set("expand_mesh", "0");
+    if (viewMode === "map") next.set("view", "map");
     setSearchParams(next, { replace: true });
-  }, [patientId, condition, phase, country, distanceBand, debouncedQ, expandMesh, setSearchParams]);
+  }, [patientId, condition, phase, country, distanceBand, debouncedQ, expandMesh, viewMode, setSearchParams]);
 
   const runSearch = useCallback(async () => {
     setLoading(true);
@@ -133,9 +154,38 @@ export const TrialsPage: React.FC = () => {
     }
   }, [condition, phase, country, distanceBand, patientId, debouncedQ, expandMesh, page]);
 
+  const runMapSearch = useCallback(async () => {
+    setMapLoading(true);
+    setMapError(null);
+    try {
+      const qs = buildQuery({
+        condition,
+        phase,
+        country,
+        distance_band: distanceBand,
+        patient_id: patientId || undefined,
+        q: debouncedQ,
+        expand_mesh: expandMesh,
+        bbox: mapBbox || undefined,
+        limit: MAP_SITE_LIMIT,
+      });
+      const resp = await apiRequest<TrialMapSitesResponse>(`/trials/map-sites${qs}`);
+      setMapData(resp);
+      setMeshExpansion(resp.mesh_expansion ?? null);
+    } catch (err) {
+      setMapError(err instanceof Error ? err.message : "Failed to load trial site map.");
+    } finally {
+      setMapLoading(false);
+    }
+  }, [condition, phase, country, distanceBand, patientId, debouncedQ, expandMesh, mapBbox]);
+
   useEffect(() => {
-    void runSearch();
-  }, [runSearch]);
+    if (viewMode === "list") {
+      void runSearch();
+    } else {
+      void runMapSearch();
+    }
+  }, [viewMode, runSearch, runMapSearch]);
 
   const activePatient = useMemo(
     () => patients.find((p) => String(p.id) === patientId) ?? null,
@@ -161,6 +211,7 @@ export const TrialsPage: React.FC = () => {
     setDistanceBand("");
     setQInput("");
     setDebouncedQ("");
+    setMapBbox(null);
     setPage(1);
   };
 
@@ -215,7 +266,7 @@ export const TrialsPage: React.FC = () => {
             <BookmarkPlus className="h-3.5 w-3.5" />
             Save Search
           </Button>
-          {searchMs !== null && (
+          {viewMode === "list" && searchMs !== null && (
             <div className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule bg-surface px-3 py-1.5 text-xs shadow-hairline">
               <Clock className="h-3.5 w-3.5 text-clinical" />
               <span className="font-data font-medium text-ink">
@@ -223,6 +274,18 @@ export const TrialsPage: React.FC = () => {
               </span>
               <span className="text-ink-3">site hits in</span>
               <span className="font-data font-medium text-clinical">{searchMs} ms</span>
+            </div>
+          )}
+          {viewMode === "map" && mapData && (
+            <div className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule bg-surface px-3 py-1.5 text-xs shadow-hairline">
+              <Clock className="h-3.5 w-3.5 text-clinical" />
+              <span className="font-data font-medium text-ink">
+                {mapData.mappable_sites.toLocaleString()}
+              </span>
+              <span className="text-ink-3">mapped sites in</span>
+              <span className="font-data font-medium text-clinical">
+                {mapData.query_time_ms} ms
+              </span>
             </div>
           )}
         </div>
@@ -385,22 +448,33 @@ export const TrialsPage: React.FC = () => {
             )}
           </div>
 
-          <button
-            type="button"
-            aria-pressed={expandMesh}
-            onClick={() => {
-              setExpandMesh((prev) => !prev);
-              setPage(1);
-            }}
-            className={
-              expandMesh
-                ? "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-clinical/30 bg-clinical-soft px-2.5 py-1 text-[11px] font-medium text-clinical transition-colors hover:bg-clinical-soft/80"
-                : "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule bg-well px-2.5 py-1 text-[11px] font-medium text-ink-2 transition-colors hover:border-rule-strong hover:text-ink"
-            }
-          >
-            <Network className="h-3.5 w-3.5" />
-            MeSH Broader Match: {expandMesh ? "ON" : "OFF"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <AnimatedTabs<TrialsViewMode>
+              layoutId="trials-view-mode"
+              value={viewMode}
+              onChange={(next) => setViewMode(next)}
+              tabs={[
+                { value: "list", label: "List View" },
+                { value: "map", label: "Map View" },
+              ]}
+            />
+            <button
+              type="button"
+              aria-pressed={expandMesh}
+              onClick={() => {
+                setExpandMesh((prev) => !prev);
+                setPage(1);
+              }}
+              className={
+                expandMesh
+                  ? "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-clinical/30 bg-clinical-soft px-2.5 py-1 text-[11px] font-medium text-clinical transition-colors hover:bg-clinical-soft/80"
+                  : "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule bg-well px-2.5 py-1 text-[11px] font-medium text-ink-2 transition-colors hover:border-rule-strong hover:text-ink"
+              }
+            >
+              <Network className="h-3.5 w-3.5" />
+              MeSH Broader Match: {expandMesh ? "ON" : "OFF"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -416,7 +490,58 @@ export const TrialsPage: React.FC = () => {
       )}
 
       {/* Results */}
-      {loading ? (
+      {viewMode === "map" ? (
+        mapLoading && !mapData ? (
+          <LoadingState label="Plotting recruiting trial sites…" />
+        ) : mapError ? (
+          <ErrorState message={mapError} onRetry={runMapSearch} />
+        ) : !mapData || mapData.items.length === 0 ? (
+          <EmptyState
+            title="No mappable trial sites match these filters"
+            subtitle={
+              mapBbox
+                ? "Try clearing the map area filter or zooming out."
+                : "Try clearing a filter or switching to List View to inspect sites missing coordinates."
+            }
+            action={
+              mapBbox ? (
+                <Button variant="outline" size="sm" onClick={() => setMapBbox(null)}>
+                  Clear area filter
+                </Button>
+              ) : activeFilterChips.length > 0 ? (
+                <Button variant="outline" size="sm" onClick={clearAllFilters}>
+                  Clear all filters
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <Suspense fallback={<LoadingState label="Loading interactive map…" />}>
+            <div className={mapLoading ? "opacity-80 transition-opacity" : ""}>
+              <TrialSitesMap
+                sites={mapData.items}
+                totalMatchingSites={mapData.total_matching_sites}
+                mappableSites={mapData.mappable_sites}
+                missingCoordsCount={mapData.missing_coords_count}
+                truncated={mapData.truncated}
+                limit={mapData.limit}
+                patientLocation={mapData.patient_location}
+                distanceBand={distanceBand || undefined}
+                activeBbox={mapBbox}
+                fitKey={`${condition}-${phase}-${country}-${distanceBand}-${patientId}-${debouncedQ}-${expandMesh}`}
+                onSearchArea={(bbox) => setMapBbox(bbox)}
+                onClearArea={() => setMapBbox(null)}
+                onPeek={(nct) => setPeekNct(nct)}
+                onScreen={(nct) =>
+                  navigate(
+                    `/eligibility?nct_id=${nct}${patientId ? `&patient_id=${patientId}` : ""}`
+                  )
+                }
+              />
+            </div>
+          </Suspense>
+        )
+      ) : loading ? (
         <LoadingState variant="cards" label="Searching Gold trial_search_view…" />
       ) : error ? (
         <ErrorState message={error} onRetry={runSearch} />
