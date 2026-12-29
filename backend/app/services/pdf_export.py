@@ -372,34 +372,47 @@ def build_prescreening_pdf(
     verdict_tbl = Table(
         [
             [
-                Paragraph(
-                    f"<font size='7' color='#5d6865'>AGENT RECOMMENDATION</font><br/>"
-                    f"<font size='13' color='{rec_fg.hexval()}'><b>{_safe_text(run.recommendation)}</b></font><br/>"
-                    f"<font size='7' color='#4a5552'>Status: {_safe_text(run.status)} | "
-                    f"Duration: {run.duration_ms or 0} ms</font>",
-                    styles["body"],
-                ),
-                Paragraph(
-                    f"<font size='7' color='#5d6865'>FIT SCORE</font><br/>"
-                    f"<font size='13' color='#1c2321'><b>{_safe_text(fit_text)}</b></font><br/>"
-                    f"<font size='7' color='#4a5552'>Non-demographic score</font>",
-                    styles["body"],
-                ),
-                Paragraph(
-                    f"<font size='7' color='#5d6865'>CRITERIA TALLY ({len(evaluations)})</font><br/>"
-                    f"<font size='8' color='#146c43'><b>{met_n} Met</b></font>  "
-                    f"<font size='8' color='#b42318'><b>{not_met_n} Not Met</b></font><br/>"
-                    f"<font size='8' color='#9a5b00'><b>{unknown_n} Unknown</b> ({missing_n} missing lab)</font>",
-                    styles["body"],
-                ),
+                [
+                    Paragraph("AGENT RECOMMENDATION", styles["eyebrow"]),
+                    Spacer(1, 1.5),
+                    Paragraph(
+                        f"<font size='12' color='{rec_fg.hexval()}'><b>{_safe_text(run.recommendation)}</b></font>",
+                        ParagraphStyle("tm_v_rec", parent=styles["body"], leading=14.5),
+                    ),
+                    Spacer(1, 1.5),
+                    Paragraph(
+                        f"{_safe_text(run.status)} | {run.duration_ms or 0}&nbsp;ms",
+                        styles["muted"],
+                    ),
+                ],
+                [
+                    Paragraph("FIT SCORE", styles["eyebrow"]),
+                    Spacer(1, 1.5),
+                    Paragraph(
+                        f"<font size='12' color='#1c2321'><b>{_safe_text(fit_text)}</b></font>",
+                        ParagraphStyle("tm_v_fit", parent=styles["body"], leading=14.5),
+                    ),
+                    Spacer(1, 1.5),
+                    Paragraph("Non-demographic", styles["muted"]),
+                ],
+                [
+                    Paragraph(f"CRITERIA TALLY ({len(evaluations)})", styles["eyebrow"]),
+                    Spacer(1, 2),
+                    Paragraph(
+                        f"<font color='#146c43'><b>{met_n} Met</b></font> &nbsp; "
+                        f"<font color='#b42318'><b>{not_met_n} Not Met</b></font><br/>"
+                        f"<font color='#9a5b00'><b>{unknown_n} Unknown</b> ({missing_n} missing lab)</font>",
+                        styles["body"],
+                    ),
+                ],
                 Paragraph(ref_html, styles["body"]),
             ]
         ],
         colWidths=[
-            usable_width * 0.27,
-            usable_width * 0.17,
+            usable_width * 0.28,
+            usable_width * 0.18,
             usable_width * 0.26,
-            usable_width * 0.30,
+            usable_width * 0.28,
         ],
     )
     verdict_tbl.setStyle(
