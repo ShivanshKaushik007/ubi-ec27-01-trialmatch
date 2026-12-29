@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pipelines.build_gold import build_gold_tables
 from pipelines.generate_synthetic import generate_patients
+from pipelines.load_postgres import classify_study_changes
 from pipelines.quality_checks import run_quality_checks
 from pipelines.transform_silver import (
     build_silver_tables,
@@ -103,3 +104,47 @@ def test_synthetic_patient_generator_is_seeded() -> None:
     assert pts_a == pts_b
     assert all(p["is_synthetic"] is True for p in pts_a)
     assert all(p["age"] >= 18 for p in pts_a)
+
+
+def test_classify_study_changes_detects_new_updated_unchanged() -> None:
+    silver = build_silver_tables(SAMPLE_FILE, ingestion_date="2026-12-20")
+    studies = silver["studies"].copy()
+    first = studies.iloc[0]
+    second = studies.iloc[1]
+
+    existing_map = {
+        str(first["nct_id"]): (
+            first["last_update_post_date"],
+            first["overall_status"],
+            int(first["enrollment_count"]) if first["enrollment_count"] is not None else None,
+            first["eligibility_criteria"] or "",
+        ),
+        str(second["nct_id"]): (
+            "2025-01-01",  # older date -> should classify as updated
+            second["overall_status"],
+            int(second["enrollment_count"]) if second["enrollment_count"] is not None else None,
+            second["eligibility_criteria"] or "",
+        ),
+    }
+
+    diff = classify_study_changes(studies, existing_map)
+    assert str(first["nct_id"]) in diff["unchanged_nct_ids"]
+    assert str(second["nct_id"]) in diff["updated_nct_ids"]
+    assert len(diff["new_nct_ids"]) == len(studies) - 2
+    assert set(diff["changed_nct_ids"]) == set(diff["new_nct_ids"]) | set(diff["updated_nct_ids"])
+
+    # Idempotent re-run where every study matches existing signature -> 0 changed
+    full_map = {
+        str(rec["nct_id"]): (
+            rec["last_update_post_date"],
+            rec["overall_status"],
+            int(rec["enrollment_count"]) if rec["enrollment_count"] is not None else None,
+            rec["eligibility_criteria"] or "",
+        )
+        for rec in studies.to_dict("records")
+    }
+    rerun_diff = classify_study_changes(studies, full_map)
+    assert rerun_diff["new_nct_ids"] == []
+    assert rerun_diff["updated_nct_ids"] == []
+    assert rerun_diff["changed_nct_ids"] == []
+    assert len(rerun_diff["unchanged_nct_ids"]) == len(studies)

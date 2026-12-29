@@ -570,3 +570,70 @@ def test_agent_produces_trace_citations_and_pending_referral() -> None:
         draft = db.get(Referral, result["draft_referral_id"])
         assert draft is not None
         assert draft.status == "PENDING_APPROVAL"
+
+
+def test_ingest_trial_corpus_filters_by_nct_ids() -> None:
+    from ai.ingest_corpus import ingest_trial_corpus
+
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Session = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    with Session() as db:
+        db.add_all(
+            [
+                Trial(
+                    nct_id="NCT90000101",
+                    brief_title="Asthma Changed Study",
+                    overall_status="RECRUITING",
+                    phases="PHASE3",
+                    primary_phase="PHASE3",
+                    conditions="Asthma",
+                    primary_condition="Asthma",
+                    ingestion_date="2026-12-29",
+                ),
+                Trial(
+                    nct_id="NCT90000102",
+                    brief_title="Diabetes Unchanged Study",
+                    overall_status="RECRUITING",
+                    phases="PHASE3",
+                    primary_phase="PHASE3",
+                    conditions="Type 2 Diabetes",
+                    primary_condition="Type 2 Diabetes",
+                    ingestion_date="2026-12-29",
+                ),
+            ]
+        )
+        db.add_all(
+            [
+                EligibilityCriterion(
+                    nct_id="NCT90000101",
+                    criterion_type="inclusion",
+                    criterion_index=1,
+                    criterion_text="Diagnosis of Asthma.",
+                ),
+                EligibilityCriterion(
+                    nct_id="NCT90000102",
+                    criterion_type="inclusion",
+                    criterion_index=1,
+                    criterion_text="Diagnosis of Type 2 Diabetes.",
+                ),
+            ]
+        )
+        db.commit()
+
+        stats = ingest_trial_corpus(
+            db,
+            nct_ids=["NCT90000101"],
+            embed_fn=lambda texts: [_toy_embed(t) for t in texts],
+        )
+        assert stats["trials_scanned"] == 1
+        assert stats["chunks_upserted"] >= 1
+        indexed_ncts = {row[0] for row in db.query(CriteriaChunk.nct_id).all()}
+        assert indexed_ncts == {"NCT90000101"}
+
+        # Empty changed_nct_ids list short-circuits safely
+        empty_stats = ingest_trial_corpus(db, nct_ids=[], embed_fn=lambda texts: [])
+        assert empty_stats == {"trials_scanned": 0, "chunks_upserted": 0, "chunks_skipped": 0}
