@@ -246,6 +246,48 @@ class TrialFilterOptionsResponse(BaseModel):
     mesh_categories: list[MeshAncestor] = Field(default_factory=list)
 
 
+# --- Trial Site Map View (FR-S02) ---
+class PatientLocationPoint(BaseModel):
+    city: str | None = None
+    country: str
+    latitude: float
+    longitude: float
+
+
+class TrialMapSitePoint(BaseModel):
+    site_id: int
+    nct_id: str
+    brief_title: str
+    primary_condition: str
+    primary_phase: str
+    phases: str
+    facility: str
+    city: str | None = None
+    country: str
+    latitude: float
+    longitude: float
+    enrollment_count: int | None = None
+    distance_km: float | None = None
+    distance_band: str | None = None
+    fit_score: float
+    protocol_eligible: bool | None = None
+    protocol_notes: list[str] = Field(default_factory=list)
+    match_type: Literal["exact", "mesh_synonym", "mesh_hierarchy", "filter", "none"] = "none"
+    matched_mesh_terms: list[str] = Field(default_factory=list)
+
+
+class TrialMapSitesResponse(BaseModel):
+    items: list[TrialMapSitePoint]
+    total_matching_sites: int
+    mappable_sites: int
+    missing_coords_count: int
+    truncated: bool
+    limit: int
+    query_time_ms: float
+    mesh_expansion: MeshExpansionInfo | None = None
+    patient_location: PatientLocationPoint | None = None
+
+
 # --- Pre-Screening Agent (FR-M06, AC-04, AC-13) ---
 class ScreeningRunRequest(BaseModel):
     nct_id: str = Field(..., pattern=r"^NCT\d{8}$")

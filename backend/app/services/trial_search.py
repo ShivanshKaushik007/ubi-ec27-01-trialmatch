@@ -475,3 +475,120 @@ def search_trials(
     start = (page - 1) * page_size
     end = start + page_size
     return hits[start:end], total
+
+
+def _has_valid_coords(lat: Any, lon: Any) -> bool:
+    return (
+        isinstance(lat, (int, float))
+        and isinstance(lon, (int, float))
+        and math.isfinite(lat)
+        and math.isfinite(lon)
+        and -90.0 <= lat <= 90.0
+        and -180.0 <= lon <= 180.0
+    )
+
+
+def parse_bbox(bbox: str | None) -> tuple[float, float, float, float] | None:
+    """Parse and validate `min_lon,min_lat,max_lon,max_lat` bounding box string."""
+    if bbox is None or not bbox.strip():
+        return None
+    parts = [p.strip() for p in bbox.split(",")]
+    if len(parts) != 4:
+        raise ValueError("bbox must contain exactly 4 comma-separated numbers: min_lon,min_lat,max_lon,max_lat.")
+    try:
+        min_lon, min_lat, max_lon, max_lat = (float(p) for p in parts)
+    except ValueError as exc:
+        raise ValueError("bbox values must be valid numbers.") from exc
+    if not all(math.isfinite(v) for v in (min_lon, min_lat, max_lon, max_lat)):
+        raise ValueError("bbox values must be finite numbers.")
+    if not (-180.0 <= min_lon <= 180.0 and -180.0 <= max_lon <= 180.0):
+        raise ValueError("bbox longitudes must be between -180 and 180.")
+    if not (-90.0 <= min_lat <= 90.0 and -90.0 <= max_lat <= 90.0):
+        raise ValueError("bbox latitudes must be between -90 and 90.")
+    if min_lon >= max_lon or min_lat >= max_lat:
+        raise ValueError("bbox must satisfy min_lon < max_lon and min_lat < max_lat.")
+    return min_lon, min_lat, max_lon, max_lat
+
+
+def get_map_sites(
+    db: Session,
+    *,
+    condition: str | None = None,
+    phase: str | None = None,
+    country: str | None = None,
+    distance_band: str | None = None,
+    patient: Patient | None = None,
+    query: str | None = None,
+    expand_mesh: bool = False,
+    bbox: tuple[float, float, float, float] | None = None,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """Return compact map-ready recruiting trial sites with coordinate coverage stats (FR-S02)."""
+    all_hits = _query_and_score_hits(
+        db,
+        condition=condition,
+        phase=phase,
+        country=country,
+        distance_band=distance_band,
+        patient=patient,
+        query=query,
+        expand_mesh=expand_mesh,
+    )
+
+    total_matching_sites = len(all_hits)
+    mappable: list[dict[str, Any]] = []
+    missing_coords_count = 0
+
+    for h in all_hits:
+        lat, lon = h["latitude"], h["longitude"]
+        if not _has_valid_coords(lat, lon):
+            missing_coords_count += 1
+            continue
+        if bbox is not None:
+            min_lon, min_lat, max_lon, max_lat = bbox
+            if not (min_lon <= lon <= max_lon and min_lat <= lat <= max_lat):
+                continue
+        mappable.append(
+            {
+                "site_id": h["site_id"],
+                "nct_id": h["nct_id"],
+                "brief_title": h["brief_title"],
+                "primary_condition": h["primary_condition"],
+                "primary_phase": h["primary_phase"],
+                "phases": h["phases"],
+                "facility": h["facility"],
+                "city": h["city"],
+                "country": h["country"],
+                "latitude": float(lat),
+                "longitude": float(lon),
+                "enrollment_count": h["enrollment_count"],
+                "distance_km": h["distance_km"],
+                "distance_band": h["distance_band"],
+                "fit_score": h["fit_score"],
+                "protocol_eligible": h["protocol_eligible"],
+                "protocol_notes": h["protocol_notes"],
+                "match_type": h["match_type"],
+                "matched_mesh_terms": h["matched_mesh_terms"],
+            }
+        )
+
+    mappable_sites = len(mappable)
+    truncated = mappable_sites > limit
+    patient_location: dict[str, Any] | None = None
+    if patient is not None and _has_valid_coords(patient.latitude, patient.longitude):
+        patient_location = {
+            "city": patient.city,
+            "country": patient.country,
+            "latitude": float(patient.latitude),
+            "longitude": float(patient.longitude),
+        }
+
+    return {
+        "items": mappable[:limit],
+        "total_matching_sites": total_matching_sites,
+        "mappable_sites": mappable_sites,
+        "missing_coords_count": missing_coords_count,
+        "truncated": truncated,
+        "limit": limit,
+        "patient_location": patient_location,
+    }
