@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Clock, Search, X } from "lucide-react";
+import { Bookmark, BookmarkPlus, Clock, Search, X } from "lucide-react";
 import { apiRequest, buildQuery } from "@/api/client";
 import type {
   PaginatedMeta,
   Patient,
+  SavedSearch,
+  SavedSearchListResponse,
+  SavedSearchRunResponse,
   TrialFilterOptions,
   TrialSearchHit,
 } from "@/types/api";
@@ -12,6 +15,8 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/States";
 import { StaggerReveal } from "@/components/motion/StaggerReveal";
 import { PatientContextBar } from "@/components/domain/PatientContextBar";
 import { TrialPeekDrawer } from "@/components/domain/TrialPeekDrawer";
+import { SaveSearchModal } from "@/components/trials/SaveSearchModal";
+import { SavedSearchesDrawer } from "@/components/trials/SavedSearchesDrawer";
 import { TrialMatchCard } from "@/components/trials/TrialMatchCard";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
@@ -27,7 +32,7 @@ const PAGE_SIZE = 20;
 
 export const TrialsPage: React.FC = () => {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [filters, setFilters] = useState<TrialFilterOptions>({
     conditions: [],
@@ -37,12 +42,12 @@ export const TrialsPage: React.FC = () => {
   });
 
   const [patientId, setPatientId] = useState(searchParams.get("patient_id") || "");
-  const [condition, setCondition] = useState("");
-  const [phase, setPhase] = useState("");
-  const [country, setCountry] = useState("");
-  const [distanceBand, setDistanceBand] = useState("");
-  const [qInput, setQInput] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
+  const [condition, setCondition] = useState(searchParams.get("condition") || "");
+  const [phase, setPhase] = useState(searchParams.get("phase") || "");
+  const [country, setCountry] = useState(searchParams.get("country") || "");
+  const [distanceBand, setDistanceBand] = useState(searchParams.get("distance_band") || "");
+  const [qInput, setQInput] = useState(searchParams.get("q") || "");
+  const [debouncedQ, setDebouncedQ] = useState((searchParams.get("q") || "").trim());
   const [page, setPage] = useState(1);
 
   const [hits, setHits] = useState<TrialSearchHit[]>([]);
@@ -51,6 +56,10 @@ export const TrialsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [peekNct, setPeekNct] = useState<string | null>(null);
+
+  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [savedDrawerOpen, setSavedDrawerOpen] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -64,15 +73,31 @@ export const TrialsPage: React.FC = () => {
     Promise.all([
       apiRequest<{ items: Patient[] }>("/patients?page=1&page_size=100"),
       apiRequest<TrialFilterOptions>("/trials/meta/filters"),
+      apiRequest<SavedSearchListResponse>("/saved-searches?page=1&page_size=50").catch(
+        () => ({ items: [] as SavedSearch[] })
+      ),
     ])
-      .then(([pts, opts]) => {
+      .then(([pts, opts, saved]) => {
         setPatients(pts.items);
         setFilters(opts);
+        setSavedSearches(saved.items);
       })
       .catch(() => {
         /* surface API errors through the search call */
       });
   }, []);
+
+  // Keep filter state shareable via URL query params (FR-G01)
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (patientId) next.set("patient_id", patientId);
+    if (condition) next.set("condition", condition);
+    if (phase) next.set("phase", phase);
+    if (country) next.set("country", country);
+    if (distanceBand) next.set("distance_band", distanceBand);
+    if (debouncedQ) next.set("q", debouncedQ);
+    setSearchParams(next, { replace: true });
+  }, [patientId, condition, phase, country, distanceBand, debouncedQ, setSearchParams]);
 
   const runSearch = useCallback(async () => {
     setLoading(true);
@@ -130,6 +155,26 @@ export const TrialsPage: React.FC = () => {
     setPage(1);
   };
 
+  const applySavedSearch = (item: SavedSearch) => {
+    const f = item.filters || {};
+    setPatientId(item.patient_id ? String(item.patient_id) : "");
+    setCondition(f.condition || "");
+    setPhase(f.phase || "");
+    setCountry(f.country || "");
+    setDistanceBand(f.distance_band || "");
+    setQInput(f.q || "");
+    setDebouncedQ((f.q || "").trim());
+    setPage(1);
+  };
+
+  const handleSavedRunComplete = (res: SavedSearchRunResponse) => {
+    setSavedSearches((prev) => [
+      res.saved_search,
+      ...prev.filter((s) => s.id !== res.saved_search.id),
+    ]);
+    applySavedSearch(res.saved_search);
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -143,16 +188,34 @@ export const TrialsPage: React.FC = () => {
             Transparent non-demographic fit scoring with separate age/sex protocol gate checks and map-ready site coordinates.
           </p>
         </div>
-        {searchMs !== null && (
-          <div className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule bg-surface px-3 py-1.5 text-xs shadow-hairline">
-            <Clock className="h-3.5 w-3.5 text-clinical" />
-            <span className="font-data font-medium text-ink">
-              {(meta?.total ?? 0).toLocaleString()}
-            </span>
-            <span className="text-ink-3">site hits in</span>
-            <span className="font-data font-medium text-clinical">{searchMs} ms</span>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setSavedDrawerOpen(true)}
+          >
+            <Bookmark className="h-3.5 w-3.5 text-clinical" />
+            Saved ({savedSearches.length})
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setSaveModalOpen(true)}
+          >
+            <BookmarkPlus className="h-3.5 w-3.5" />
+            Save Search
+          </Button>
+          {searchMs !== null && (
+            <div className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule bg-surface px-3 py-1.5 text-xs shadow-hairline">
+              <Clock className="h-3.5 w-3.5 text-clinical" />
+              <span className="font-data font-medium text-ink">
+                {(meta?.total ?? 0).toLocaleString()}
+              </span>
+              <span className="text-ink-3">site hits in</span>
+              <span className="font-data font-medium text-clinical">{searchMs} ms</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Active patient context banner */}
@@ -348,6 +411,33 @@ export const TrialsPage: React.FC = () => {
         nctId={peekNct}
         patientId={patientId || undefined}
         onClose={() => setPeekNct(null)}
+      />
+
+      <SaveSearchModal
+        open={saveModalOpen}
+        onOpenChange={setSaveModalOpen}
+        filters={{
+          condition: condition || undefined,
+          phase: phase || undefined,
+          country: country || undefined,
+          distance_band: distanceBand || undefined,
+          q: debouncedQ || undefined,
+        }}
+        activePatient={activePatient}
+        onSaved={(saved) =>
+          setSavedSearches((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)])
+        }
+      />
+
+      <SavedSearchesDrawer
+        open={savedDrawerOpen}
+        onOpenChange={setSavedDrawerOpen}
+        items={savedSearches}
+        onApply={applySavedSearch}
+        onRunComplete={handleSavedRunComplete}
+        onDeleted={(id) =>
+          setSavedSearches((prev) => prev.filter((s) => s.id !== id))
+        }
       />
     </div>
   );

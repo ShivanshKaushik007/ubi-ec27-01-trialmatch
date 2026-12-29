@@ -217,13 +217,54 @@ export interface PipelineRun {
   id: number;
   ingestion_date: string;
   status: string;
+  trigger_mode?: string;
+  since_date?: string | null;
   studies_count: number;
+  new_studies_count?: number;
+  updated_studies_count?: number;
+  unchanged_studies_count?: number;
+  chunks_reindexed_count?: number;
   sites_count: number;
   criteria_count: number;
   dq_passed: boolean;
   notes: string;
   completed_at: string;
   dq_checks: DQCheck[];
+}
+
+export interface SavedSearchFilters {
+  condition?: string;
+  phase?: string;
+  country?: string;
+  distance_band?: string;
+  q?: string;
+}
+
+export interface SavedSearch {
+  id: number;
+  user_id: number;
+  patient_id?: number | null;
+  name: string;
+  filters: SavedSearchFilters;
+  notify_on_change: boolean;
+  last_run_at?: string | null;
+  last_result_count?: number | null;
+  last_new_match_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavedSearchListResponse {
+  items: SavedSearch[];
+  meta: PaginatedMeta;
+}
+
+export interface SavedSearchRunResponse {
+  saved_search: SavedSearch;
+  items: TrialSearchHit[];
+  meta: PaginatedMeta;
+  search_time_ms: number;
+  new_match_count: number;
 }
 
 export interface DashboardSummary {
