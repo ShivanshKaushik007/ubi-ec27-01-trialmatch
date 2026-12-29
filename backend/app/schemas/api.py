@@ -221,6 +221,7 @@ class CriterionEvaluation(BaseModel):
     evaluation_method: Literal["rule", "llm", "rule+llm"]
     rationale: str
     missing_lab: str | None = None
+    missing_lab_key: str | None = None
     citation: str
 
 
