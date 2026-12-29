@@ -45,16 +45,47 @@ export const DqMatrixTable: React.FC<{ runs: PipelineRun[] }> = ({ runs }) => {
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-rule-soft bg-well/60 px-3.5 py-2 text-xs text-ink-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-rule-soft bg-well/60 px-3.5 py-2 text-xs text-ink-2">
+        <Badge
+          variant={
+            activeRun.trigger_mode === "scheduled_weekly"
+              ? "info"
+              : activeRun.trigger_mode === "incremental"
+              ? "clinical"
+              : "neutral"
+          }
+          className="font-data text-[10px] uppercase"
+        >
+          {activeRun.trigger_mode || "manual"}
+        </Badge>
+        {activeRun.since_date && (
+          <span className="font-data text-[11px] text-ink-3">
+            since {activeRun.since_date}
+          </span>
+        )}
         <span>
           Studies: <strong className="font-data text-ink">{activeRun.studies_count.toLocaleString()}</strong>
         </span>
+        {((activeRun.new_studies_count ?? 0) > 0 ||
+          (activeRun.updated_studies_count ?? 0) > 0 ||
+          (activeRun.unchanged_studies_count ?? 0) > 0) && (
+          <span className="font-data text-[11px]">
+            <span className="text-positive">+{activeRun.new_studies_count ?? 0} new</span>{" "}
+            · <span className="text-caution">~{activeRun.updated_studies_count ?? 0} upd</span>{" "}
+            · <span className="text-ink-3">{activeRun.unchanged_studies_count ?? 0} same</span>
+          </span>
+        )}
         <span>
           Sites: <strong className="font-data text-ink">{activeRun.sites_count.toLocaleString()}</strong>
         </span>
         <span>
           Criteria: <strong className="font-data text-ink">{activeRun.criteria_count.toLocaleString()}</strong>
         </span>
+        {(activeRun.chunks_reindexed_count ?? 0) > 0 && (
+          <span className="font-data text-[11px] text-clinical">
+            {activeRun.chunks_reindexed_count} chunks re-indexed
+          </span>
+        )}
         <span className="ml-auto">
           <Badge variant={activeRun.dq_passed ? "positive" : "critical"}>
             {activeRun.dq_passed ? "ALL CHECKS PASSED" : "DQ FAILURE"}
