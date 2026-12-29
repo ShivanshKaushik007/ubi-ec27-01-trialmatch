@@ -32,6 +32,18 @@ def _as_utc(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _clean_saved_filters(raw_filters: dict) -> dict:
+    """Preserve non-empty string filters and boolean `expand_mesh` (FR-S01)."""
+    clean: dict = {}
+    for k, v in raw_filters.items():
+        if k == "expand_mesh":
+            if isinstance(v, bool) and v:
+                clean[k] = True
+        elif isinstance(v, str) and v.strip():
+            clean[k] = v.strip()
+    return clean
+
+
 def _get_owned_search(db: Session, search_id: int, current_user: User) -> SavedSearch:
     item = db.get(SavedSearch, search_id)
     if item is None:
@@ -86,11 +98,7 @@ def create_saved_search(
     if payload.patient_id is not None and db.get(Patient, payload.patient_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found.")
 
-    clean_filters = {
-        k: v.strip()
-        for k, v in payload.filters.model_dump(exclude_none=True).items()
-        if isinstance(v, str) and v.strip()
-    }
+    clean_filters = _clean_saved_filters(payload.filters.model_dump(exclude_none=True))
     saved = SavedSearch(
         user_id=current_user.id,
         patient_id=payload.patient_id,
@@ -120,11 +128,7 @@ def update_saved_search(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found."
             )
     if "filters" in updates and updates["filters"] is not None:
-        updates["filters"] = {
-            k: v.strip()
-            for k, v in updates["filters"].items()
-            if isinstance(v, str) and v.strip()
-        }
+        updates["filters"] = _clean_saved_filters(updates["filters"])
     if "name" in updates and isinstance(updates["name"], str):
         updates["name"] = updates["name"].strip()
 
@@ -170,6 +174,7 @@ def run_saved_search(
         distance_band=filters.get("distance_band"),
         patient=patient,
         query=filters.get("q"),
+        expand_mesh=bool(filters.get("expand_mesh", False)),
         page=1,
         page_size=max(5000, page * page_size),
     )

@@ -42,6 +42,7 @@ def build_gold_tables(silver: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame
         "enrollment_count",
         "last_update_post_date",
         "ingestion_date",
+        *[c for c in ("mesh_terms", "mesh_ancestors", "mesh_ids") if c in recruiting_df.columns],
     ]
     site_cols = [
         "nct_id",

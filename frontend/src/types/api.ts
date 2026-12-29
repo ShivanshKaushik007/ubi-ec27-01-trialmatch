@@ -42,6 +42,30 @@ export interface Patient {
   updated_at: string;
 }
 
+export interface MeshTerm {
+  id: string;
+  term: string;
+  source?: string;
+}
+
+export interface MeshAncestor {
+  id: string;
+  term: string;
+}
+
+export interface MeshMatchedTerm {
+  id: string;
+  term: string;
+  relation: string;
+}
+
+export interface MeshExpansionInfo {
+  query: string;
+  descriptor_ids: string[];
+  hierarchy_ids: string[];
+  matched_terms: MeshMatchedTerm[];
+}
+
 export interface TrialSearchHit {
   nct_id: string;
   brief_title: string;
@@ -66,6 +90,9 @@ export interface TrialSearchHit {
   score_breakdown: Record<string, number>;
   protocol_eligible?: boolean | null;
   protocol_notes: string[];
+  mesh_terms?: MeshTerm[];
+  match_type?: "exact" | "mesh_synonym" | "mesh_hierarchy" | "filter" | "none";
+  matched_mesh_terms?: string[];
 }
 
 export interface TrialDetail {
@@ -79,6 +106,8 @@ export interface TrialDetail {
   primary_phase: string;
   conditions: string;
   primary_condition: string;
+  mesh_terms?: MeshTerm[];
+  mesh_ancestors?: MeshAncestor[];
   eligibility_criteria: string;
   minimum_age_raw?: string | null;
   maximum_age_raw?: string | null;
@@ -113,6 +142,7 @@ export interface TrialFilterOptions {
   phases: string[];
   countries: string[];
   distance_bands: string[];
+  mesh_categories?: MeshAncestor[];
 }
 
 export interface CriterionEvaluation {
@@ -238,6 +268,7 @@ export interface SavedSearchFilters {
   country?: string;
   distance_band?: string;
   q?: string;
+  expand_mesh?: boolean;
 }
 
 export interface SavedSearch {

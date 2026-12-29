@@ -14,12 +14,18 @@ from backend.app.core.database import get_db
 from backend.app.core.security import get_current_user
 from backend.app.models.entities import Patient, Trial, TrialSite, User
 from backend.app.schemas.api import (
+    MeshCatalogItem,
     PaginatedMeta,
     TrialDetailResponse,
     TrialFilterOptionsResponse,
     TrialSearchResponse,
 )
-from backend.app.services.trial_search import DISTANCE_BANDS, search_trials
+from backend.app.services.trial_search import (
+    DISTANCE_BANDS,
+    build_mesh_expansion,
+    search_trials,
+)
+from pipelines.mesh import list_mesh_categories, search_mesh_catalog
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/trials", tags=["Trials"])
@@ -44,7 +50,18 @@ def get_filter_options(
         phases=phases,
         countries=countries,
         distance_bands=DISTANCE_BANDS,
+        mesh_categories=list_mesh_categories(),
     )
+
+
+@router.get("/meta/mesh", response_model=list[MeshCatalogItem])
+def search_mesh_metadata(
+    q: str = Query(default="", description="Filter MeSH catalog by ID, label, or synonym"),
+    limit: int = Query(default=20, ge=1, le=50),
+    _: User = Depends(get_current_user),
+) -> list[dict]:
+    """Lookup curated MeSH descriptors and ancestor categories (FR-S01)."""
+    return search_mesh_catalog(query=q, limit=limit)
 
 
 @router.get("/search", response_model=TrialSearchResponse)
@@ -58,6 +75,10 @@ def search_trials_endpoint(
         default=None, description="Rank trials for this synthetic patient"
     ),
     q: str | None = Query(default=None, description="Keyword in title, NCT ID, or facility"),
+    expand_mesh: bool = Query(
+        default=False,
+        description="Expand condition and keyword search via MeSH synonyms and hierarchy (FR-S01)",
+    ),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -80,9 +101,11 @@ def search_trials_endpoint(
         distance_band=distance_band,
         patient=patient,
         query=q,
+        expand_mesh=expand_mesh,
         page=page,
         page_size=page_size,
     )
+    mesh_expansion = build_mesh_expansion(condition=condition, query=q) if expand_mesh else None
     elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
     response.headers["X-Search-Time-Ms"] = str(elapsed_ms)
     logger.info(
@@ -93,6 +116,7 @@ def search_trials_endpoint(
                 "phase": phase,
                 "country": country,
                 "distance_band": distance_band,
+                "expand_mesh": expand_mesh,
                 "total_hits": total,
                 "search_time_ms": elapsed_ms,
             }
@@ -107,6 +131,7 @@ def search_trials_endpoint(
             total_pages=max(1, math.ceil(total / page_size)),
         ),
         search_time_ms=elapsed_ms,
+        mesh_expansion=mesh_expansion,
     )
 
 

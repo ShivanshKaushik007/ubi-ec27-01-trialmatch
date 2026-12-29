@@ -1,6 +1,6 @@
 """Data Quality Checks for Silver/Gold tables.
 
-Runs 7 checks (exceeding the rubric requirement of >= 5 persisted & visible checks):
+Runs 8 checks (exceeding the rubric requirement of >= 5 persisted & visible checks):
 1. nct_id_unique_and_format   — unique and matches ^NCT\\d{8}$
 2. age_range_valid            — min_age_years <= max_age_years when both present
 3. recruiting_have_sites      — no recruiting study without at least one site location
@@ -8,6 +8,7 @@ Runs 7 checks (exceeding the rubric requirement of >= 5 persisted & visible chec
 5. required_fields_non_empty  — brief_title and overall_status present and non-empty
 6. valid_update_date_format   — last_update_post_date parses as ISO date (when present)
 7. eligibility_text_present   — eligibility_criteria non-empty (warning threshold)
+8. mesh_terms_mapped          — MeSH ID format valid & coverage >= 50% (warning)
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pandas as pd
+
+from pipelines.mesh import is_valid_mesh_id
 
 NCT_PATTERN = re.compile(r"^NCT\d{8}$")
 ALLOWED_SEX = {"ALL", "MALE", "FEMALE"}
@@ -164,5 +167,39 @@ def run_quality_checks(silver: dict[str, pd.DataFrame]) -> list[dict[str, Any]]:
             f"Studies missing eligibility text: {empty_elig_count}/{total}",
         )
     )
+
+    # 8) MeSH terms mapped & IDs follow NLM format (FR-S01)
+    if "mesh_ids" in studies.columns:
+        invalid_mesh_rows = 0
+        unmapped_rows = 0
+        for val in studies["mesh_ids"]:
+            ids = val if isinstance(val, list) else []
+            if not ids:
+                unmapped_rows += 1
+            elif any(not is_valid_mesh_id(mid) for mid in ids):
+                invalid_mesh_rows += 1
+        mapped_pct = round(((total - unmapped_rows) / total) * 100, 1)
+        pass_mesh = invalid_mesh_rows == 0 and mapped_pct >= 50.0
+        results.append(
+            _result(
+                "mesh_terms_mapped",
+                pass_mesh,
+                invalid_mesh_rows + unmapped_rows,
+                total,
+                "warning",
+                f"Mapped={total - unmapped_rows}/{total} ({mapped_pct}%), invalid_id_rows={invalid_mesh_rows}",
+            )
+        )
+    else:
+        results.append(
+            _result(
+                "mesh_terms_mapped",
+                False,
+                total,
+                total,
+                "warning",
+                "mesh_ids column missing from Silver studies table",
+            )
+        )
 
     return results

@@ -23,6 +23,8 @@ from typing import Any
 
 import pandas as pd
 
+from pipelines.mesh import map_study_conditions_to_mesh
+
 logger = logging.getLogger(__name__)
 
 # Unit conversion factors to convert age strings to years
@@ -246,6 +248,7 @@ def flatten_study(
 
     arms_text = _extract_arms_text(protocol)
     primary_condition = condition_query or (conditions_list[0] if conditions_list else "Unknown")
+    mesh = map_study_conditions_to_mesh(study, conditions_list, primary_condition)
 
     study_row = {
         "nct_id": nct_id,
@@ -258,6 +261,9 @@ def flatten_study(
         "primary_phase": primary_phase,
         "conditions": conditions_joined,
         "primary_condition": primary_condition,
+        "mesh_terms": mesh["mesh_terms"],
+        "mesh_ancestors": mesh["mesh_ancestors"],
+        "mesh_ids": mesh["mesh_ids"],
         "eligibility_criteria": raw_elig_text,
         "minimum_age_raw": str(min_age_raw).strip() if min_age_raw else None,
         "maximum_age_raw": str(max_age_raw).strip() if max_age_raw else None,
@@ -418,6 +424,15 @@ def write_delta_table(df: pd.DataFrame, target_dir: Path, mode: str = "overwrite
     """Write a pandas DataFrame as a Delta Lake table (requires `deltalake`)."""
     from deltalake import write_deltalake
 
+    # Serialize nested list/dict columns (e.g. mesh_terms) as JSON strings so Delta/PyArrow
+    # never fails on empty lists or heterogeneous struct inference.
+    export_df = df.copy()
+    for col in ("mesh_terms", "mesh_ancestors", "mesh_ids"):
+        if col in export_df.columns:
+            export_df[col] = export_df[col].apply(
+                lambda v: json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else (v or "[]")
+            )
+
     target_dir.mkdir(parents=True, exist_ok=True)
-    write_deltalake(str(target_dir), df, mode=mode, schema_mode="overwrite")
-    logger.info("Wrote Delta table %s (%d rows)", target_dir, len(df))
+    write_deltalake(str(target_dir), export_df, mode=mode, schema_mode="overwrite")
+    logger.info("Wrote Delta table %s (%d rows)", target_dir, len(export_df))

@@ -111,7 +111,39 @@ class PatientListResponse(BaseModel):
     meta: PaginatedMeta
 
 
-# --- Trials & Search (FR-M04) ---
+# --- Trials & Search (FR-M04, FR-S01 MeSH) ---
+class MeshTerm(BaseModel):
+    id: str
+    term: str
+    source: str = "taxonomy"
+
+
+class MeshAncestor(BaseModel):
+    id: str
+    term: str
+
+
+class MeshMatchedTerm(BaseModel):
+    id: str
+    term: str
+    relation: str
+
+
+class MeshExpansionInfo(BaseModel):
+    query: str
+    descriptor_ids: list[str] = Field(default_factory=list)
+    hierarchy_ids: list[str] = Field(default_factory=list)
+    matched_terms: list[MeshMatchedTerm] = Field(default_factory=list)
+
+
+class MeshCatalogItem(BaseModel):
+    id: str
+    term: str
+    kind: Literal["descriptor", "category"]
+    synonyms: list[str] = Field(default_factory=list)
+    ancestors: list[MeshAncestor] = Field(default_factory=list)
+
+
 class TrialSiteResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -165,12 +197,16 @@ class TrialSearchHit(BaseModel):
         description="Separate clinical protocol gate check (age/sex) from ClinicalTrials.gov.",
     )
     protocol_notes: list[str] = Field(default_factory=list)
+    mesh_terms: list[MeshTerm] = Field(default_factory=list)
+    match_type: Literal["exact", "mesh_synonym", "mesh_hierarchy", "filter", "none"] = "none"
+    matched_mesh_terms: list[str] = Field(default_factory=list)
 
 
 class TrialSearchResponse(BaseModel):
     items: list[TrialSearchHit]
     meta: PaginatedMeta
     search_time_ms: float
+    mesh_expansion: MeshExpansionInfo | None = None
 
 
 class TrialDetailResponse(BaseModel):
@@ -186,6 +222,8 @@ class TrialDetailResponse(BaseModel):
     primary_phase: str
     conditions: str
     primary_condition: str
+    mesh_terms: list[MeshTerm] = Field(default_factory=list)
+    mesh_ancestors: list[MeshAncestor] = Field(default_factory=list)
     eligibility_criteria: str
     minimum_age_raw: str | None = None
     maximum_age_raw: str | None = None
@@ -205,6 +243,7 @@ class TrialFilterOptionsResponse(BaseModel):
     phases: list[str]
     countries: list[str]
     distance_bands: list[str]
+    mesh_categories: list[MeshAncestor] = Field(default_factory=list)
 
 
 # --- Pre-Screening Agent (FR-M06, AC-04, AC-13) ---
@@ -372,6 +411,7 @@ class SavedSearchFilters(BaseModel):
     country: str | None = Field(default=None, max_length=120)
     distance_band: str | None = Field(default=None, max_length=40)
     q: str | None = Field(default=None, max_length=200)
+    expand_mesh: bool = False
 
 
 class SavedSearchCreate(BaseModel):

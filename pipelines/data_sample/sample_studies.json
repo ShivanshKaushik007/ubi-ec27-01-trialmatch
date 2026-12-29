@@ -59,6 +59,19 @@
               }
             ]
           }
+        },
+        "derivedSection": {
+          "conditionBrowseModule": {
+            "meshes": [
+              { "id": "D001249", "term": "Asthma" }
+            ],
+            "ancestors": [
+              { "id": "D001982", "term": "Bronchial Diseases" },
+              { "id": "D012140", "term": "Respiratory Tract Diseases" },
+              { "id": "D006967", "term": "Hypersensitivity" },
+              { "id": "D007154", "term": "Immune System Diseases" }
+            ]
+          }
         }
       },
       {
@@ -105,6 +118,19 @@
                 "status": "RECRUITING",
                 "geoPoint": { "lat": 19.076, "lon": 72.8777 }
               }
+            ]
+          }
+        },
+        "derivedSection": {
+          "conditionBrowseModule": {
+            "meshes": [
+              { "id": "D003924", "term": "Diabetes Mellitus, Type 2" }
+            ],
+            "ancestors": [
+              { "id": "D003920", "term": "Diabetes Mellitus" },
+              { "id": "D044882", "term": "Glucose Metabolism Disorders" },
+              { "id": "D008659", "term": "Metabolic Diseases" },
+              { "id": "D004700", "term": "Endocrine System Diseases" }
             ]
           }
         }

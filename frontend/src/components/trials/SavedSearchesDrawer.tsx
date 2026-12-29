@@ -122,14 +122,19 @@ export const SavedSearchesDrawer: React.FC<SavedSearchesDrawerProps> = ({
                     {item.patient_id && (
                       <Badge variant="clinical">Patient #{item.patient_id}</Badge>
                     )}
-                    {filterEntries.length === 0 ? (
+                    {filterEntries.length === 0 && !item.filters?.expand_mesh ? (
                       <Badge variant="neutral">All recruiting trials</Badge>
                     ) : (
-                      filterEntries.map(([k, v]) => (
-                        <Badge key={k} variant="neutral">
-                          {k}: {String(v)}
-                        </Badge>
-                      ))
+                      <>
+                        {filterEntries.map(([k, v]) => (
+                          <Badge key={k} variant="neutral">
+                            {k}: {String(v)}
+                          </Badge>
+                        ))}
+                        {item.filters?.expand_mesh && (
+                          <Badge variant="clinical">MeSH expansion: ON</Badge>
+                        )}
+                      </>
                     )}
                   </div>
 

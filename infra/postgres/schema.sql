@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS trials (
     primary_phase VARCHAR(40) NOT NULL,
     conditions TEXT NOT NULL,
     primary_condition VARCHAR(120) NOT NULL,
+    mesh_terms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    mesh_ancestors JSONB NOT NULL DEFAULT '[]'::jsonb,
+    mesh_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     eligibility_criteria TEXT NOT NULL DEFAULT '',
     minimum_age_raw VARCHAR(40),
     maximum_age_raw VARCHAR(40),
@@ -63,6 +66,7 @@ CREATE TABLE IF NOT EXISTS trials (
 );
 CREATE INDEX IF NOT EXISTS ix_trials_cond_phase_status ON trials (primary_condition, primary_phase, overall_status);
 CREATE INDEX IF NOT EXISTS ix_trials_status ON trials (overall_status);
+CREATE INDEX IF NOT EXISTS ix_trials_mesh_ids_gin ON trials USING gin (mesh_ids);
 
 -- 4. Trial Sites (city_norm prevents NULL duplicates in UNIQUE constraint)
 CREATE TABLE IF NOT EXISTS trial_sites (
@@ -254,7 +258,10 @@ SELECT
     s.country,
     s.site_status,
     s.latitude,
-    s.longitude
+    s.longitude,
+    t.mesh_terms,
+    t.mesh_ancestors,
+    t.mesh_ids
 FROM trials t
 INNER JOIN trial_sites s ON s.nct_id = t.nct_id
 WHERE t.overall_status = 'RECRUITING';
