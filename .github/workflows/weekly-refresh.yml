@@ -1,0 +1,67 @@
+name: Weekly Changed Studies Refresh (FR-G01)
+
+on:
+  schedule:
+    # Mondays at 03:00 UTC
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      since_date:
+        description: "Optional ISO date YYYY-MM-DD (defaults to 7 days ago)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  incremental-refresh:
+    name: Incremental ClinicalTrials.gov Refresh
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: pipelines/requirements.txt
+
+      - name: Install pipeline dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r pipelines/requirements.txt
+
+      - name: Run incremental refresh (Bronze -> Silver -> Gold -> DQ)
+        env:
+          INPUT_SINCE_DATE: ${{ inputs.since_date }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -n "$INPUT_SINCE_DATE" ]; then
+            SINCE="$INPUT_SINCE_DATE"
+          else
+            SINCE=$(python -c "from datetime import date, timedelta; print((date.today() - timedelta(days=7)).isoformat())")
+          fi
+          echo "Running incremental refresh since $SINCE"
+          LOAD_FLAG=""
+          if [ -n "$DATABASE_URL" ]; then
+            LOAD_FLAG="--load-db"
+            echo "DATABASE_URL secret detected — loading changed studies into PostgreSQL."
+          else
+            echo "No DATABASE_URL secret configured — running dry-run validation only."
+          fi
+          python -m pipelines.run_pipeline \
+            --incremental \
+            --updated-since "$SINCE" \
+            --trigger-mode scheduled_weekly \
+            --no-delta \
+            --max-per-condition 100 \
+            $LOAD_FLAG | tee refresh_summary.json
+          {
+            echo "### Weekly Refresh Summary (since \`$SINCE\`)"
+            echo '```json'
+            cat refresh_summary.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

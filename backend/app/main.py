@@ -13,7 +13,17 @@ from fastapi.responses import JSONResponse
 
 from backend.app.core.config import get_settings
 from backend.app.core.logging import configure_logging, request_id_var
-from backend.app.routers import auth, chat, health, patients, pipeline, referrals, screening, trials
+from backend.app.routers import (
+    auth,
+    chat,
+    health,
+    patients,
+    pipeline,
+    referrals,
+    saved_searches,
+    screening,
+    trials,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +135,7 @@ def create_app() -> FastAPI:
     app.include_router(chat.router)
     app.include_router(referrals.router)
     app.include_router(pipeline.router)
+    app.include_router(saved_searches.router)
 
     return app
 

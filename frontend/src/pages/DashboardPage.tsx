@@ -470,13 +470,16 @@ export const DashboardPage: React.FC = () => {
         className="grid grid-cols-1 gap-4 lg:grid-cols-12"
       >
         <Card className="lg:col-span-8">
-          <CardHeader>
+          <CardHeader className="flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="eyebrow text-[10px] text-ink-3">Integrity Audit</p>
               <h2 className="mt-0.5 text-[15px] font-semibold text-ink">
                 Automated Data-Quality Checks
               </h2>
             </div>
+            <span className="font-data rounded-md border border-rule-soft bg-well px-2 py-1 text-[10px] text-ink-3">
+              weekly refresh: --incremental --updated-since auto
+            </span>
           </CardHeader>
           <CardContent>
             <DqMatrixTable runs={runs} />

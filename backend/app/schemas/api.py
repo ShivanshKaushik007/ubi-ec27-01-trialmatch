@@ -350,13 +350,71 @@ class PipelineRunResponse(BaseModel):
     id: int
     ingestion_date: str
     status: str
+    trigger_mode: str = "manual"
+    since_date: str | None = None
     studies_count: int
+    new_studies_count: int = 0
+    updated_studies_count: int = 0
+    unchanged_studies_count: int = 0
+    chunks_reindexed_count: int = 0
     sites_count: int
     criteria_count: int
     dq_passed: bool
     notes: str
     completed_at: datetime
     dq_checks: list[DQCheckResponse] = Field(default_factory=list)
+
+
+# --- Saved Searches (FR-G01) ---
+class SavedSearchFilters(BaseModel):
+    condition: str | None = Field(default=None, max_length=120)
+    phase: str | None = Field(default=None, max_length=60)
+    country: str | None = Field(default=None, max_length=120)
+    distance_band: str | None = Field(default=None, max_length=40)
+    q: str | None = Field(default=None, max_length=200)
+
+
+class SavedSearchCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    patient_id: int | None = None
+    filters: SavedSearchFilters = Field(default_factory=SavedSearchFilters)
+    notify_on_change: bool = True
+
+
+class SavedSearchUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    patient_id: int | None = None
+    filters: SavedSearchFilters | None = None
+    notify_on_change: bool | None = None
+
+
+class SavedSearchResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    patient_id: int | None = None
+    name: str
+    filters: dict[str, Any] = Field(default_factory=dict)
+    notify_on_change: bool = True
+    last_run_at: datetime | None = None
+    last_result_count: int | None = None
+    last_new_match_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class SavedSearchListResponse(BaseModel):
+    items: list[SavedSearchResponse]
+    meta: PaginatedMeta
+
+
+class SavedSearchRunResponse(BaseModel):
+    saved_search: SavedSearchResponse
+    items: list[TrialSearchHit]
+    meta: PaginatedMeta
+    search_time_ms: float
+    new_match_count: int
 
 
 class ConditionSummaryItem(BaseModel):

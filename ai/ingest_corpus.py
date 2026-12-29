@@ -8,7 +8,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import logging
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -115,9 +117,15 @@ def ingest_trial_corpus(
     limit: int | None = None,
     batch_size: int = 64,
     embed_fn=embed_texts,
+    nct_ids: list[str] | None = None,
 ) -> dict[str, int]:
     """Chunk trials into criteria_chunks and skip unchanged chunks using content_hash."""
     stmt = select(Trial).options(selectinload(Trial.criteria)).order_by(Trial.nct_id)
+    if nct_ids is not None:
+        clean_ids = sorted({str(n).strip().upper() for n in nct_ids if str(n).strip()})
+        if not clean_ids:
+            return {"trials_scanned": 0, "chunks_upserted": 0, "chunks_skipped": 0}
+        stmt = stmt.where(Trial.nct_id.in_(clean_ids))
     if limit is not None:
         stmt = stmt.limit(limit)
     trials = db.execute(stmt).scalars().all()
@@ -186,11 +194,23 @@ def main() -> None:
         "--limit", type=int, default=None, help="Optional max number of trials to index"
     )
     parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument(
+        "--nct-ids-file",
+        type=Path,
+        default=None,
+        help="Optional JSON file containing changed NCT IDs to re-index (FR-G01)",
+    )
     args = parser.parse_args()
+
+    nct_ids: list[str] | None = None
+    if args.nct_ids_file is not None:
+        nct_ids = json.loads(args.nct_ids_file.read_text(encoding="utf-8"))
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     with SessionLocal() as db:
-        stats = ingest_trial_corpus(db, limit=args.limit, batch_size=args.batch_size)
+        stats = ingest_trial_corpus(
+            db, limit=args.limit, batch_size=args.batch_size, nct_ids=nct_ids
+        )
     logger.info("Corpus ingestion complete: %s", stats)
 
 

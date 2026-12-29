@@ -17,7 +17,7 @@ import argparse
 import json
 import logging
 import os
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -39,9 +39,21 @@ def run_medallion_pipeline(
     use_sample: bool = False,
     load_db: bool = False,
     write_delta: bool = True,
+    updated_since: str | None = None,
+    incremental: bool = False,
+    trigger_mode: str = "manual",
 ) -> dict:
     """Execute Bronze -> Silver -> Gold -> DQ checks -> optional PostgreSQL load."""
     sample_file = Path("pipelines/data_sample/sample_studies.json")
+
+    effective_since = updated_since
+    if incremental and (not effective_since or effective_since == "auto"):
+        from pipelines.load_postgres import resolve_last_ingestion_date
+
+        effective_since = resolve_last_ingestion_date() or (
+            date.today() - timedelta(days=7)
+        ).isoformat()
+        logger.info("Incremental refresh resolved updated_since=%s", effective_since)
 
     if use_sample:
         logger.info("Running pipeline in SAMPLE mode from %s", sample_file)
@@ -55,6 +67,7 @@ def run_medallion_pipeline(
             conditions=conditions,
             ingestion_date=ingestion_date,
             max_per_condition=max_per_condition,
+            updated_since=effective_since,
         )
         logger.info("Fetch summary: %s", fetch_stats)
         bronze_source = data_dir / "bronze"
@@ -91,16 +104,29 @@ def run_medallion_pipeline(
         from pipelines.load_postgres import load_to_postgres
 
         mode_note = "sample" if use_sample else f"conditions={','.join(conditions)}"
+        if effective_since:
+            mode_note += f";since={effective_since}"
         db_counts = load_to_postgres(
             silver=silver,
             gold=gold,
             dq_results=dq_results,
             ingestion_date=ingestion_date,
             run_notes=mode_note,
+            incremental=incremental,
+            trigger_mode=trigger_mode,
+            since_date=effective_since,
         )
+        if write_delta and db_counts.get("changed_nct_ids") is not None:
+            changed_out = data_dir / "gold" / "changed_nct_ids.json"
+            changed_out.parent.mkdir(parents=True, exist_ok=True)
+            changed_out.write_text(
+                json.dumps(db_counts["changed_nct_ids"], indent=2), encoding="utf-8"
+            )
 
     return {
         "ingestion_date": ingestion_date,
+        "trigger_mode": trigger_mode,
+        "since_date": effective_since,
         "silver_studies": len(silver["studies"]),
         "silver_sites": len(silver["sites"]),
         "silver_eligibility": len(silver["eligibility"]),
@@ -145,10 +171,31 @@ def main() -> None:
     parser.add_argument("--date", default=date.today().isoformat())
     parser.add_argument("--conditions", default=default_conditions)
     parser.add_argument("--max-per-condition", type=int, default=default_max)
+    parser.add_argument(
+        "--incremental",
+        action="store_true",
+        help="Fetch only changed studies since latest DB run (or 7 days ago) and preserve full summary",
+    )
+    parser.add_argument(
+        "--updated-since",
+        default=None,
+        help="ISO date YYYY-MM-DD (or 'auto') for incremental ClinicalTrials.gov fetch",
+    )
+    parser.add_argument(
+        "--trigger-mode",
+        choices=["manual", "incremental", "scheduled_weekly"],
+        default="manual",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     conditions = [c.strip() for c in args.conditions.split(",") if c.strip()]
+    is_incremental = args.incremental or bool(args.updated_since)
+    mode = (
+        args.trigger_mode
+        if args.trigger_mode != "manual"
+        else ("incremental" if is_incremental else "manual")
+    )
 
     result = run_medallion_pipeline(
         data_dir=args.data_dir,
@@ -159,6 +206,9 @@ def main() -> None:
         use_sample=args.sample,
         load_db=args.all or args.load_db,
         write_delta=not args.no_delta,
+        updated_since=args.updated_since,
+        incremental=is_incremental,
+        trigger_mode=mode,
     )
     print(json.dumps({k: v for k, v in result.items() if k != "dq_results"}, indent=2))
 

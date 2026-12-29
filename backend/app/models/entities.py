@@ -314,7 +314,13 @@ class PipelineRun(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ingestion_date: Mapped[str] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
+    trigger_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")
+    since_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
     studies_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    new_studies_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_studies_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    unchanged_studies_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    chunks_reindexed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sites_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     criteria_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     dq_passed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -325,6 +331,32 @@ class PipelineRun(Base):
 
     dq_checks: Mapped[list[DQCheckResult]] = relationship(
         back_populates="pipeline_run", cascade="all, delete-orphan"
+    )
+
+
+class SavedSearch(Base):
+    """Coordinator-owned saved trial filter query with delta tracking (FR-G01)."""
+
+    __tablename__ = "saved_searches"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    patient_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("patients.id", ondelete="SET NULL"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    filters: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
+    notify_on_change: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_result_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_new_match_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
 
 
