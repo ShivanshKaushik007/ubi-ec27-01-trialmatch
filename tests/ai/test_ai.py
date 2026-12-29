@@ -268,6 +268,166 @@ def test_hybrid_rule_eval_and_missing_lab_flag() -> None:
     )
     assert lab_res["status"] == "unknown"
     assert lab_res["missing_lab"] == "Blood eosinophils (cells/uL)"
+    assert lab_res["missing_lab_key"] == "eosinophils_cells_ul"
+
+
+def test_missing_lab_key_label_consistency_and_extended_rules() -> None:
+    trial = SimpleNamespace(nct_id="NCT90000099", primary_condition="Breast Cancer")
+    empty_patient = SimpleNamespace(
+        age=52,
+        sex="FEMALE",
+        diagnoses=["Breast Cancer"],
+        current_medications=[],
+        lab_flags={},
+    )
+
+    expected_missing = [
+        ("Current smoker or tobacco use.", "exclusion", "Smoker status", "smoker_status"),
+        ("Prior biologic therapy within 16 weeks.", "exclusion", "Prior biologic", "prior_biologic"),
+        ("Prior chemotherapy allowed.", "exclusion", "Prior chemotherapy", "prior_chemotherapy"),
+        ("Diastolic BP >= 90 mmHg.", "exclusion", "Diastolic BP (mmHg)", "diastolic_bp_mmhg"),
+        ("Fasting plasma glucose >= 126 mg/dL.", "inclusion", "Fasting glucose (mg/dL)", "fasting_glucose_mg_dl"),
+        ("ER/PR status documented as ER-positive.", "inclusion", "ER/PR status", "er_pr_status"),
+    ]
+    for idx, (text, ctype, exp_label, exp_key) in enumerate(expected_missing, start=1):
+        res = compare_profile_to_criterion(
+            empty_patient,
+            {"criterion_index": idx, "criterion_type": ctype, "criterion_text": text},
+            trial,
+        )
+        assert res["status"] == "unknown"
+        assert res["missing_lab"] == exp_label
+        assert res["missing_lab_key"] == exp_key
+
+    # Present values for the 3 newly aligned labs evaluate deterministically
+    pt_with_labs = SimpleNamespace(
+        age=52,
+        sex="FEMALE",
+        diagnoses=["Breast Cancer", "Hypertension", "Type 2 Diabetes"],
+        current_medications=[],
+        lab_flags={
+            "diastolic_bp_mmhg": 95,
+            "fasting_glucose_mg_dl": 140,
+            "er_pr_status": "ER+/PR+",
+        },
+    )
+    dbp_excl = compare_profile_to_criterion(
+        pt_with_labs,
+        {"criterion_index": 10, "criterion_type": "exclusion", "criterion_text": "Diastolic blood pressure >= 90 mmHg."},
+        trial,
+    )
+    assert dbp_excl["status"] == "not_met"
+
+    fpg_incl = compare_profile_to_criterion(
+        pt_with_labs,
+        {"criterion_index": 11, "criterion_type": "inclusion", "criterion_text": "Fasting glucose >= 126 mg/dL."},
+        trial,
+    )
+    assert fpg_incl["status"] == "met"
+
+    er_incl = compare_profile_to_criterion(
+        pt_with_labs,
+        {"criterion_index": 12, "criterion_type": "inclusion", "criterion_text": "Documented ER-positive ER/PR tumor status."},
+        trial,
+    )
+    assert er_incl["status"] == "met"
+
+    er_excl = compare_profile_to_criterion(
+        pt_with_labs,
+        {"criterion_index": 13, "criterion_type": "exclusion", "criterion_text": "Documented ER-positive ER/PR tumor status."},
+        trial,
+    )
+    assert er_excl["status"] == "not_met"
+
+    tnbc_incl = compare_profile_to_criterion(
+        SimpleNamespace(
+            age=52,
+            sex="FEMALE",
+            diagnoses=["Breast Cancer"],
+            current_medications=[],
+            lab_flags={"er_pr_status": "ER-/PR-"},
+        ),
+        {"criterion_index": 14, "criterion_type": "inclusion", "criterion_text": "Confirmed triple-negative (ER/PR) breast cancer."},
+        trial,
+    )
+    assert tnbc_incl["status"] == "met"
+
+
+def test_agent_summary_deduplicates_missing_labs() -> None:
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Session = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    with Session() as db:
+        trial = Trial(
+            nct_id="NCT90000003",
+            brief_title="Type 2 Diabetes Study",
+            overall_status="RECRUITING",
+            phases="PHASE3",
+            primary_phase="PHASE3",
+            conditions="Type 2 Diabetes",
+            primary_condition="Type 2 Diabetes",
+            min_age_years=18.0,
+            max_age_years=75.0,
+            sex="ALL",
+            ingestion_date="2026-12-29",
+        )
+        db.add(trial)
+        db.add(
+            TrialSite(
+                nct_id="NCT90000003",
+                site_index=1,
+                facility="Demo Site",
+                city="Lucknow",
+                country="India",
+                site_status="RECRUITING",
+            )
+        )
+        db.add_all(
+            [
+                EligibilityCriterion(
+                    nct_id="NCT90000003",
+                    criterion_type="inclusion",
+                    criterion_index=1,
+                    criterion_text="HbA1c >= 7.0% at screening.",
+                ),
+                EligibilityCriterion(
+                    nct_id="NCT90000003",
+                    criterion_type="exclusion",
+                    criterion_index=2,
+                    criterion_text="HbA1c >= 11.0% at baseline.",
+                ),
+                EligibilityCriterion(
+                    nct_id="NCT90000003",
+                    criterion_type="exclusion",
+                    criterion_index=3,
+                    criterion_text="Current smoker.",
+                ),
+            ]
+        )
+        patient = Patient(
+            external_code="SYN-PT-9003",
+            display_name="Sparse Lab Patient",
+            age=50,
+            sex="MALE",
+            diagnoses=["Type 2 Diabetes"],
+            current_medications=[],
+            country="India",
+            lab_flags={},
+            is_synthetic=True,
+        )
+        db.add(patient)
+        db.commit()
+
+        result = run_agent(db=db, patient=patient, trial=trial)
+        assert result["summary_rationale"].endswith("Missing labs: HbA1c (%), Smoker status.")
+        assert [c["missing_lab_key"] for c in result["criteria_evaluation"]] == [
+            "hba1c_pct",
+            "hba1c_pct",
+            "smoker_status",
+        ]
 
 
 def test_parse_numeric_bound_alternation_and_markdown_escape() -> None:
