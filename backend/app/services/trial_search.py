@@ -257,7 +257,7 @@ def compute_fit_score(
     return total, breakdown
 
 
-def search_trials(
+def _query_and_score_hits(
     db: Session,
     *,
     condition: str | None = None,
@@ -267,10 +267,8 @@ def search_trials(
     patient: Patient | None = None,
     query: str | None = None,
     expand_mesh: bool = False,
-    page: int = 1,
-    page_size: int = 20,
-) -> tuple[list[dict[str, Any]], int]:
-    """Search recruiting trials + sites, rank by fit_score, and paginate."""
+) -> list[dict[str, Any]]:
+    """Query recruiting trial-site rows, apply MeSH/distance filters, score, and rank."""
     stmt = (
         select(Trial, TrialSite)
         .join(TrialSite, TrialSite.nct_id == Trial.nct_id)
@@ -408,6 +406,7 @@ def search_trials(
 
         hits.append(
             {
+                "site_id": site.id,
                 "nct_id": trial.nct_id,
                 "brief_title": trial.brief_title,
                 "overall_status": trial.overall_status,
@@ -445,7 +444,33 @@ def search_trials(
             h["nct_id"],
         )
     )
+    return hits
 
+
+def search_trials(
+    db: Session,
+    *,
+    condition: str | None = None,
+    phase: str | None = None,
+    country: str | None = None,
+    distance_band: str | None = None,
+    patient: Patient | None = None,
+    query: str | None = None,
+    expand_mesh: bool = False,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict[str, Any]], int]:
+    """Search recruiting trials + sites, rank by fit_score, and paginate."""
+    hits = _query_and_score_hits(
+        db,
+        condition=condition,
+        phase=phase,
+        country=country,
+        distance_band=distance_band,
+        patient=patient,
+        query=query,
+        expand_mesh=expand_mesh,
+    )
     total = len(hits)
     start = (page - 1) * page_size
     end = start + page_size
