@@ -14,7 +14,7 @@ from typing import Any
 
 from sqlalchemy import Text, select, type_coerce
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from backend.app.models.entities import Patient, Trial, TrialSite
 from pipelines.mesh import expand_mesh_query, map_study_conditions_to_mesh
@@ -257,24 +257,17 @@ def compute_fit_score(
     return total, breakdown
 
 
-def _query_and_score_hits(
+def _build_base_trial_site_stmt(
     db: Session,
     *,
     condition: str | None = None,
     phase: str | None = None,
     country: str | None = None,
-    distance_band: str | None = None,
     patient: Patient | None = None,
     query: str | None = None,
     expand_mesh: bool = False,
-) -> list[dict[str, Any]]:
-    """Query recruiting trial-site rows, apply MeSH/distance filters, score, and rank."""
-    stmt = (
-        select(Trial, TrialSite)
-        .join(TrialSite, TrialSite.nct_id == Trial.nct_id)
-        .where(Trial.overall_status == "RECRUITING")
-    )
-
+):
+    """Build shared SQLAlchemy SELECT/WHERE state for recruiting trial-site queries."""
     dialect = db.bind.dialect.name if db.bind is not None else ""
     cond_expansion = expand_mesh_query(condition) if (expand_mesh and condition) else None
     q_expansion = expand_mesh_query(query) if (expand_mesh and query) else None
@@ -283,6 +276,8 @@ def _query_and_score_hits(
         if (expand_mesh and patient and patient.diagnoses)
         else None
     )
+
+    preds = [Trial.overall_status == "RECRUITING"]
 
     if condition:
         pattern = f"%{condition.strip()}%"
@@ -294,14 +289,14 @@ def _query_and_score_hits(
                 mesh_pred = type_coerce(Trial.mesh_ids, JSONB).has_any(
                     type_coerce(cond_expansion["all_mesh_ids"], ARRAY(Text))
                 )
-                stmt = stmt.where(literal_cond | mesh_pred)
+                preds.append(literal_cond | mesh_pred)
             # On SQLite, apply exact OR MeSH filter in Python below so JSON lists work identically
         else:
-            stmt = stmt.where(literal_cond)
+            preds.append(literal_cond)
     if phase:
-        stmt = stmt.where(Trial.phases.ilike(f"%{phase.strip()}%"))
+        preds.append(Trial.phases.ilike(f"%{phase.strip()}%"))
     if country:
-        stmt = stmt.where(TrialSite.country.ilike(country.strip()))
+        preds.append(TrialSite.country.ilike(country.strip()))
     if query:
         q_pat = f"%{query.strip()}%"
         literal_q = (
@@ -314,57 +309,170 @@ def _query_and_score_hits(
                 mesh_q_pred = type_coerce(Trial.mesh_ids, JSONB).has_any(
                     type_coerce(q_expansion["all_mesh_ids"], ARRAY(Text))
                 )
-                stmt = stmt.where(literal_q | mesh_q_pred)
+                preds.append(literal_q | mesh_q_pred)
             # On SQLite, filter in Python below
         else:
-            stmt = stmt.where(literal_q)
+            preds.append(literal_q)
+
+    return dialect, preds, cond_expansion, q_expansion, diag_expansions
+
+
+def _query_and_score_hits(
+    db: Session,
+    *,
+    condition: str | None = None,
+    phase: str | None = None,
+    country: str | None = None,
+    distance_band: str | None = None,
+    patient: Patient | None = None,
+    query: str | None = None,
+    expand_mesh: bool = False,
+    bbox: tuple[float, float, float, float] | None = None,
+    include_mesh_terms: bool = True,
+) -> list[dict[str, Any]]:
+    """Query recruiting trial-site rows, apply MeSH/distance/bbox filters, score, and rank.
+
+    Uses `load_only` to skip heavy text columns (`eligibility_criteria`, `brief_summary`,
+    `arms_interventions_text`, `official_title`) and caches per-trial MeSH/gate evaluations
+    because ~22k site rows come from only ~2.4k unique trials.
+    """
+    dialect, preds, cond_expansion, q_expansion, diag_expansions = _build_base_trial_site_stmt(
+        db,
+        condition=condition,
+        phase=phase,
+        country=country,
+        patient=patient,
+        query=query,
+        expand_mesh=expand_mesh,
+    )
+
+    if bbox is not None:
+        min_lon, min_lat, max_lon, max_lat = bbox
+        preds.append(TrialSite.latitude.is_not(None))
+        preds.append(TrialSite.longitude.is_not(None))
+        preds.append(TrialSite.latitude.between(min_lat, max_lat))
+        preds.append(TrialSite.longitude.between(min_lon, max_lon))
+
+    stmt = (
+        select(Trial, TrialSite)
+        .join(TrialSite, TrialSite.nct_id == Trial.nct_id)
+        .where(*preds)
+        .options(
+            load_only(
+                Trial.nct_id,
+                Trial.brief_title,
+                Trial.overall_status,
+                Trial.phases,
+                Trial.primary_phase,
+                Trial.conditions,
+                Trial.primary_condition,
+                Trial.min_age_years,
+                Trial.max_age_years,
+                Trial.sex,
+                Trial.enrollment_count,
+                Trial.last_update_post_date,
+                Trial.mesh_terms,
+                Trial.mesh_ancestors,
+                Trial.mesh_ids,
+            )
+        )
+    )
 
     rows = db.execute(stmt).all()
 
     hits: list[dict[str, Any]] = []
     cond_low = condition.strip().lower() if condition else ""
     q_low = query.strip().lower() if query else ""
+    trial_cache: dict[str, tuple[Any, ...]] = {}
+    has_patient_coords = (
+        patient is not None and patient.latitude is not None and patient.longitude is not None
+    )
+    lab_score = (
+        min(15.0, round(len(patient.lab_flags) * 3.75, 1))
+        if (patient is not None and patient.lab_flags)
+        else 5.0
+    )
 
     for trial, site in rows:
-        raw_terms, desc_ids, anc_ids, labels_by_id = _trial_mesh_profile(trial)
-        all_trial_ids = desc_ids | anc_ids
+        nct_id = trial.nct_id
+        cached = trial_cache.get(nct_id)
+        if cached is None:
+            raw_terms, desc_ids, anc_ids, labels_by_id = _trial_mesh_profile(trial)
+            all_trial_ids = desc_ids | anc_ids
+            cond_ok = True
+            if condition and expand_mesh and cond_expansion and cond_expansion["all_mesh_ids"]:
+                if dialect != "postgresql":
+                    literal_ok = (
+                        cond_low in (trial.primary_condition or "").lower()
+                        or cond_low in (trial.conditions or "").lower()
+                    )
+                    cond_ok = literal_ok or bool(all_trial_ids & set(cond_expansion["all_mesh_ids"]))
 
-        # Apply deferred SQLite OR filter for condition / query when MeSH expansion is enabled
-        if condition and expand_mesh and cond_expansion and cond_expansion["all_mesh_ids"]:
-            if dialect != "postgresql":
-                literal_ok = (
-                    cond_low in (trial.primary_condition or "").lower()
-                    or cond_low in (trial.conditions or "").lower()
-                )
-                mesh_ok = bool(all_trial_ids & set(cond_expansion["all_mesh_ids"]))
-                if not (literal_ok or mesh_ok):
-                    continue
+            q_syn: set[str] = set()
+            q_hier: set[str] = set()
+            q_mesh_labels: list[str] = []
+            if query and expand_mesh and q_expansion and q_expansion["all_mesh_ids"]:
+                q_syn = desc_ids & set(q_expansion["descriptor_ids"])
+                q_hier = all_trial_ids & set(q_expansion["hierarchy_ids"])
+                if q_syn:
+                    q_mesh_labels = sorted(f"{labels_by_id.get(i, i)} [{i}]" for i in q_syn)
+                elif q_hier:
+                    q_mesh_labels = sorted(f"{labels_by_id.get(i, i)} [{i}]" for i in q_hier)
 
-        q_mesh_labels: list[str] = []
+            cond_match = evaluate_condition_match(
+                trial,
+                patient,
+                condition_filter=condition,
+                expand_mesh=expand_mesh,
+                cond_expansion=cond_expansion,
+                diag_expansions=diag_expansions,
+            )
+            proto_eligible: bool | None = None
+            proto_notes: list[str] = []
+            if patient is not None:
+                proto_eligible, proto_notes = check_protocol_gates(trial, patient)
+            phase_score = _PHASE_WEIGHT.get(trial.primary_phase, 8.0)
+
+            cached = (
+                raw_terms if include_mesh_terms else [],
+                cond_ok,
+                q_syn,
+                q_hier,
+                q_mesh_labels,
+                cond_match,
+                proto_eligible,
+                proto_notes,
+                phase_score,
+            )
+            trial_cache[nct_id] = cached
+
+        (
+            raw_terms,
+            cond_ok,
+            q_syn,
+            q_hier,
+            q_mesh_labels,
+            cond_match,
+            proto_eligible,
+            proto_notes,
+            phase_score,
+        ) = cached
+
+        if not cond_ok:
+            continue
+
         if query and expand_mesh and q_expansion and q_expansion["all_mesh_ids"]:
-            q_syn = desc_ids & set(q_expansion["descriptor_ids"])
-            q_hier = all_trial_ids & set(q_expansion["hierarchy_ids"])
             if dialect != "postgresql":
                 literal_q_ok = (
                     q_low in (trial.brief_title or "").lower()
-                    or q_low in (trial.nct_id or "").lower()
+                    or q_low in nct_id.lower()
                     or q_low in (site.facility or "").lower()
                 )
                 if not (literal_q_ok or q_syn or q_hier):
                     continue
-            if q_syn:
-                q_mesh_labels = sorted(f"{labels_by_id.get(i, i)} [{i}]" for i in q_syn)
-            elif q_hier:
-                q_mesh_labels = sorted(f"{labels_by_id.get(i, i)} [{i}]" for i in q_hier)
 
         distance_km: float | None = None
-        if (
-            patient is not None
-            and patient.latitude is not None
-            and patient.longitude is not None
-            and site.latitude is not None
-            and site.longitude is not None
-        ):
+        if has_patient_coords and site.latitude is not None and site.longitude is not None:
             distance_km = haversine_km(
                 patient.latitude, patient.longitude, site.latitude, site.longitude
             )
@@ -373,41 +481,35 @@ def _query_and_score_hits(
         if distance_band and band.lower() != distance_band.strip().lower():
             continue
 
-        cond_match = evaluate_condition_match(
-            trial,
-            patient,
-            condition_filter=condition,
-            expand_mesh=expand_mesh,
-            cond_expansion=cond_expansion,
-            diag_expansions=diag_expansions,
-        )
-        _, match_type, matched_mesh_terms = cond_match
+        cond_score, match_type, matched_mesh_terms = cond_match
         if not matched_mesh_terms and q_mesh_labels:
             matched_mesh_terms = q_mesh_labels
             if match_type in {"none", "filter"} and q_expansion:
-                match_type = (
-                    "mesh_synonym"
-                    if desc_ids & set(q_expansion["descriptor_ids"])
-                    else "mesh_hierarchy"
-                )
+                match_type = "mesh_synonym" if q_syn else "mesh_hierarchy"
 
-        fit_score, breakdown = compute_fit_score(
-            trial,
-            patient,
-            distance_km,
-            condition_filter=condition,
-            expand_mesh=expand_mesh,
-            condition_match=cond_match,
-        )
-        proto_eligible: bool | None = None
-        proto_notes: list[str] = []
-        if patient is not None:
-            proto_eligible, proto_notes = check_protocol_gates(trial, patient)
+        if distance_km is None:
+            dist_score = 8.0
+        elif distance_km <= 50:
+            dist_score = 20.0
+        elif distance_km <= 250:
+            dist_score = 16.0
+        elif distance_km <= 1000:
+            dist_score = 11.0
+        else:
+            dist_score = 5.0
+
+        fit_score = round(min(100.0, cond_score + phase_score + dist_score + lab_score), 1)
+        breakdown = {
+            "condition_match": cond_score,
+            "phase_readiness": phase_score,
+            "site_proximity": dist_score,
+            "lab_readiness": lab_score,
+        }
 
         hits.append(
             {
                 "site_id": site.id,
-                "nct_id": trial.nct_id,
+                "nct_id": nct_id,
                 "brief_title": trial.brief_title,
                 "overall_status": trial.overall_status,
                 "phases": trial.phases,
@@ -621,44 +723,126 @@ def get_map_sites(
         patient=patient,
         query=query,
         expand_mesh=expand_mesh,
+        bbox=bbox,
+        include_mesh_terms=False,
     )
 
-    total_matching_sites = len(all_hits)
-    mappable: list[dict[str, Any]] = []
-    missing_coords_count = 0
+    if bbox is not None:
+        # Compute accurate total & missing-coords counts across the non-bbox filter set
+        from sqlalchemy import case, func
 
-    for h in all_hits:
-        lat, lon = h["latitude"], h["longitude"]
-        if not _has_valid_coords(lat, lon):
-            missing_coords_count += 1
-            continue
-        if bbox is not None:
-            min_lon, min_lat, max_lon, max_lat = bbox
-            if not (min_lon <= lon <= max_lon and min_lat <= lat <= max_lat):
-                continue
-        mappable.append(
-            {
-                "site_id": h["site_id"],
-                "nct_id": h["nct_id"],
-                "brief_title": h["brief_title"],
-                "primary_condition": h["primary_condition"],
-                "primary_phase": h["primary_phase"],
-                "phases": h["phases"],
-                "facility": h["facility"],
-                "city": h["city"],
-                "country": h["country"],
-                "latitude": float(lat),
-                "longitude": float(lon),
-                "enrollment_count": h["enrollment_count"],
-                "distance_km": h["distance_km"],
-                "distance_band": h["distance_band"],
-                "fit_score": h["fit_score"],
-                "protocol_eligible": h["protocol_eligible"],
-                "protocol_notes": h["protocol_notes"],
-                "match_type": h["match_type"],
-                "matched_mesh_terms": h["matched_mesh_terms"],
-            }
+        dialect, base_preds, _, _, _ = _build_base_trial_site_stmt(
+            db,
+            condition=condition,
+            phase=phase,
+            country=country,
+            patient=patient,
+            query=query,
+            expand_mesh=expand_mesh,
         )
+        if dialect == "postgresql" and distance_band is None:
+            agg_row = db.execute(
+                select(
+                    func.count(TrialSite.id),
+                    func.sum(
+                        case(
+                            (
+                                TrialSite.latitude.is_(None)
+                                | TrialSite.longitude.is_(None)
+                                | (TrialSite.latitude < -90.0)
+                                | (TrialSite.latitude > 90.0)
+                                | (TrialSite.longitude < -180.0)
+                                | (TrialSite.longitude > 180.0),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                )
+                .select_from(TrialSite)
+                .join(Trial, TrialSite.nct_id == Trial.nct_id)
+                .where(*base_preds)
+            ).one()
+            total_matching_sites = int(agg_row[0] or 0)
+            missing_coords_count = int(agg_row[1] or 0)
+        else:
+            unbounded_hits = _query_and_score_hits(
+                db,
+                condition=condition,
+                phase=phase,
+                country=country,
+                distance_band=distance_band,
+                patient=patient,
+                query=query,
+                expand_mesh=expand_mesh,
+                bbox=None,
+                include_mesh_terms=False,
+            )
+            total_matching_sites = len(unbounded_hits)
+            missing_coords_count = sum(
+                1 for h in unbounded_hits if not _has_valid_coords(h["latitude"], h["longitude"])
+            )
+        mappable: list[dict[str, Any]] = []
+        for h in all_hits:
+            lat, lon = h["latitude"], h["longitude"]
+            if not _has_valid_coords(lat, lon):
+                continue
+            mappable.append(
+                {
+                    "site_id": h["site_id"],
+                    "nct_id": h["nct_id"],
+                    "brief_title": h["brief_title"],
+                    "primary_condition": h["primary_condition"],
+                    "primary_phase": h["primary_phase"],
+                    "phases": h["phases"],
+                    "facility": h["facility"],
+                    "city": h["city"],
+                    "country": h["country"],
+                    "latitude": float(lat),
+                    "longitude": float(lon),
+                    "enrollment_count": h["enrollment_count"],
+                    "distance_km": h["distance_km"],
+                    "distance_band": h["distance_band"],
+                    "fit_score": h["fit_score"],
+                    "protocol_eligible": h["protocol_eligible"],
+                    "protocol_notes": h["protocol_notes"],
+                    "match_type": h["match_type"],
+                    "matched_mesh_terms": h["matched_mesh_terms"],
+                }
+            )
+    else:
+        total_matching_sites = len(all_hits)
+        mappable = []
+        missing_coords_count = 0
+
+        for h in all_hits:
+            lat, lon = h["latitude"], h["longitude"]
+            if not _has_valid_coords(lat, lon):
+                missing_coords_count += 1
+                continue
+            mappable.append(
+                {
+                    "site_id": h["site_id"],
+                    "nct_id": h["nct_id"],
+                    "brief_title": h["brief_title"],
+                    "primary_condition": h["primary_condition"],
+                    "primary_phase": h["primary_phase"],
+                    "phases": h["phases"],
+                    "facility": h["facility"],
+                    "city": h["city"],
+                    "country": h["country"],
+                    "latitude": float(lat),
+                    "longitude": float(lon),
+                    "enrollment_count": h["enrollment_count"],
+                    "distance_km": h["distance_km"],
+                    "distance_band": h["distance_band"],
+                    "fit_score": h["fit_score"],
+                    "protocol_eligible": h["protocol_eligible"],
+                    "protocol_notes": h["protocol_notes"],
+                    "match_type": h["match_type"],
+                    "matched_mesh_terms": h["matched_mesh_terms"],
+                }
+            )
 
     mappable_sites = len(mappable)
     patient_location: dict[str, Any] | None = None
