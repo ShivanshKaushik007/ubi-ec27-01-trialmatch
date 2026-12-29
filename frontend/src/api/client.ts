@@ -116,7 +116,9 @@ export async function apiDownload(
   return { filename, bytes: blob.size };
 }
 
-export function buildQuery(params: Record<string, string | number | undefined | null>): string {
+export function buildQuery(
+  params: Record<string, string | number | boolean | undefined | null>
+): string {
   const sp = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
     if (v !== undefined && v !== null && String(v).trim() !== "") {
