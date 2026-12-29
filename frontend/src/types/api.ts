@@ -123,6 +123,7 @@ export interface CriterionEvaluation {
   evaluation_method: "rule" | "llm" | "rule+llm" | string;
   rationale: string;
   missing_lab?: string | null;
+  missing_lab_key?: string | null;
   citation: string;
 }
 
