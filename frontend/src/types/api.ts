@@ -145,6 +145,64 @@ export interface TrialFilterOptions {
   mesh_categories?: MeshAncestor[];
 }
 
+export interface PatientLocationPoint {
+  city?: string | null;
+  country: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface TrialMapSitePoint {
+  site_id: number;
+  nct_id: string;
+  brief_title: string;
+  primary_condition: string;
+  primary_phase: string;
+  phases: string;
+  facility: string;
+  city?: string | null;
+  country: string;
+  latitude: number;
+  longitude: number;
+  enrollment_count?: number | null;
+  distance_km?: number | null;
+  distance_band?: string | null;
+  fit_score: number;
+  protocol_eligible?: boolean | null;
+  protocol_notes: string[];
+  match_type?: "exact" | "mesh_synonym" | "mesh_hierarchy" | "filter" | "none";
+  matched_mesh_terms?: string[];
+}
+
+export interface TrialMapClusterPoint {
+  id: string;
+  latitude: number;
+  longitude: number;
+  site_count: number;
+  trial_count: number;
+  max_fit_score: number;
+  eligible_count: number;
+  ineligible_count: number;
+  sample_location: string;
+  bounds: [number, number, number, number];
+}
+
+export interface TrialMapSitesResponse {
+  mode?: "sites" | "clusters";
+  zoom?: number | null;
+  cell_deg?: number | null;
+  items: TrialMapSitePoint[];
+  clusters?: TrialMapClusterPoint[];
+  total_matching_sites: number;
+  mappable_sites: number;
+  missing_coords_count: number;
+  truncated: boolean;
+  limit: number;
+  query_time_ms: number;
+  mesh_expansion?: MeshExpansionInfo | null;
+  patient_location?: PatientLocationPoint | null;
+}
+
 export interface CriterionEvaluation {
   criterion_index: number;
   criterion_type: string;

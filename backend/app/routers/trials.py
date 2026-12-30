@@ -18,11 +18,14 @@ from backend.app.schemas.api import (
     PaginatedMeta,
     TrialDetailResponse,
     TrialFilterOptionsResponse,
+    TrialMapSitesResponse,
     TrialSearchResponse,
 )
 from backend.app.services.trial_search import (
     DISTANCE_BANDS,
     build_mesh_expansion,
+    get_map_sites,
+    parse_bbox,
     search_trials,
 )
 from pipelines.mesh import list_mesh_categories, search_mesh_catalog
@@ -132,6 +135,93 @@ def search_trials_endpoint(
         ),
         search_time_ms=elapsed_ms,
         mesh_expansion=mesh_expansion,
+    )
+
+
+@router.get("/map-sites", response_model=TrialMapSitesResponse)
+def get_trial_map_sites(
+    response: Response,
+    condition: str | None = Query(default=None),
+    phase: str | None = Query(default=None),
+    country: str | None = Query(default=None),
+    distance_band: str | None = Query(default=None),
+    patient_id: int | None = Query(
+        default=None, description="Compute distances, fit score, and patient pin location"
+    ),
+    q: str | None = Query(default=None, description="Keyword in title, NCT ID, or facility"),
+    expand_mesh: bool = Query(
+        default=False,
+        description="Expand condition and keyword search via MeSH synonyms and hierarchy (FR-S01)",
+    ),
+    bbox: str | None = Query(
+        default=None,
+        description="Optional viewport bounds: min_lon,min_lat,max_lon,max_lat",
+    ),
+    zoom: int | None = Query(
+        default=None,
+        ge=0,
+        le=18,
+        description="Map zoom level; enables server-side grid clustering below zoom 10 when results exceed limit",
+    ),
+    cluster: bool = Query(
+        default=True,
+        description="Allow server-side clustering when zoomed out and matching sites exceed limit",
+    ),
+    limit: int = Query(default=500, ge=1, le=2000),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> TrialMapSitesResponse:
+    """Return compact map-ready recruiting trial sites with coordinate coverage stats (FR-S02).
+
+    Declared before `/{nct_id}` so FastAPI does not treat 'map-sites' as an NCT identifier.
+    """
+    started = time.perf_counter()
+
+    try:
+        parsed_bbox = parse_bbox(bbox)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+    patient: Patient | None = None
+    if patient_id is not None:
+        patient = db.get(Patient, patient_id)
+        if patient is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found.")
+
+    result = get_map_sites(
+        db,
+        condition=condition,
+        phase=phase,
+        country=country,
+        distance_band=distance_band,
+        patient=patient,
+        query=q,
+        expand_mesh=expand_mesh,
+        bbox=parsed_bbox,
+        zoom=zoom,
+        cluster=cluster,
+        limit=limit,
+    )
+    mesh_expansion = build_mesh_expansion(condition=condition, query=q) if expand_mesh else None
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+    response.headers["X-Search-Time-Ms"] = str(elapsed_ms)
+    return TrialMapSitesResponse(
+        mode=result["mode"],
+        zoom=result["zoom"],
+        cell_deg=result["cell_deg"],
+        items=result["items"],
+        clusters=result["clusters"],
+        total_matching_sites=result["total_matching_sites"],
+        mappable_sites=result["mappable_sites"],
+        missing_coords_count=result["missing_coords_count"],
+        truncated=result["truncated"],
+        limit=result["limit"],
+        query_time_ms=elapsed_ms,
+        mesh_expansion=mesh_expansion,
+        patient_location=result["patient_location"],
     )
 
 
